@@ -55,14 +55,22 @@ To run the application locally, ensure you have the following installed:
     docker compose -f src/main/docker/mongodb-dev.yml up -d
    ```
 
-5. **Run the Backend (Spring Boot):**
+5. **Set the path for attachments `/www/var/svu/uploads`**
+
+   ```bash
+    sudo mkdir -p /var/www/svu/uploads
+    sudo chown -R $USER:$USER /var/www/svu/uploads
+    sudo chmod -R 755 /var/www/svu/uploads
+   ```
+
+6. **Run the Backend (Spring Boot):**
    In one terminal, run:
 
    ```bash
    ./mvnw
    ```
 
-6. **Run the Frontend (Vue.js SPA):**
+7. **Run the Frontend (Vue.js SPA):**
    In another terminal, run:
    ```bash
    ./npmw start
