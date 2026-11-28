@@ -49,27 +49,33 @@ To run the application locally, ensure you have the following installed:
    ./npmw install
    ```
 
-4. **Run the Backend (Spring Boot):**
+4. **If you don't have MongoDB installed locally, you can start it using Docker:**
+
+   ```bash
+    docker compose -f src/main/docker/mongodb-dev.yml up -d
+   ```
+
+5. **Set the path for attachments `/www/var/svu/uploads`**
+
+   ```bash
+    sudo mkdir -p /var/www/svu/uploads
+    sudo chown -R $USER:$USER /var/www/svu/uploads
+    sudo chmod -R 755 /var/www/svu/uploads
+   ```
+
+6. **Run the Backend (Spring Boot):**
    In one terminal, run:
 
    ```bash
    ./mvnw
    ```
 
-5. **Run the Frontend (Vue.js SPA):**
+7. **Run the Frontend (Vue.js SPA):**
    In another terminal, run:
    ```bash
    ./npmw start
    ```
    The application will be available at `http://localhost:9000` (with hot-reload) or `http://localhost:8080`.
-
-#### Optional Database with Docker:
-
-If you don't have MongoDB installed locally, you can start it using Docker:
-
-```bash
-docker compose -f src/main/docker/mongodb.yml up -d
-```
 
 ### 2. PWA Support
 
