@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import co.edu.itp.svu.IntegrationTest;
+import co.edu.itp.svu.config.ApplicationProperties;
 import co.edu.itp.svu.domain.ArchivoAdjunto;
 import co.edu.itp.svu.domain.Oficina;
 import co.edu.itp.svu.domain.Pqrs;
@@ -16,6 +17,9 @@ import co.edu.itp.svu.domain.User;
 import co.edu.itp.svu.domain.enumeration.PqrsType;
 import co.edu.itp.svu.repository.RespuestaRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,6 +59,9 @@ class ResponseSecurityIT {
     @Autowired
     ObjectMapper json;
 
+    @Autowired
+    ApplicationProperties applicationProperties;
+
     final List<Object> fixtures = new ArrayList<>();
     User localUser;
     User remoteUser;
@@ -69,7 +76,8 @@ class ResponseSecurityIT {
     String prefix;
 
     @BeforeEach
-    void setup() {
+    void setup() throws IOException {
+        Files.createDirectories(Path.of(applicationProperties.getFile().getUploadDir()));
         prefix = "test-" + UUID.randomUUID();
         localUser = operator();
         remoteUser = operator();
@@ -356,7 +364,11 @@ class ResponseSecurityIT {
             json.writeValueAsBytes(Map.of("contenido", "Ciudadana"))
         );
         mvc
-            .perform(multipart("/api/public/pqrs/{token}/responses", localCase.getAccessToken()).file(publicResponse))
+            .perform(
+                multipart("/api/public/pqrs/{token}/responses", localCase.getAccessToken())
+                    .file(publicResponse)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+            )
             .andExpect(status().isCreated());
         mvc
             .perform(get("/api/public/pqrs/{token}", localCase.getAccessToken()))

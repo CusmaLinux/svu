@@ -223,7 +223,7 @@ public class AttachmentOperationCoordinator {
                 throw new ConflictException("Case assignment verification was lost");
             }
 
-            insertHiddenObjects(operation, inputs, newCase, parent, response, authorizedOfficeId);
+            insertHiddenObjects(persistingOperation, inputs, newCase, parent, response, authorizedOfficeId);
             AttachmentPublicationRepository.Result published = publicationVerifier.publishIfVerified(lease);
             if (
                 published != AttachmentPublicationRepository.Result.PUBLISHED &&

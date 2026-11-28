@@ -256,6 +256,7 @@ class AttachmentOperationStandaloneIT {
             new co.edu.itp.svu.service.ResponsePublicationGate(template)
         ).recoverPendingBatch();
         assertThat(physicalOperations.findById(persisting.getId()).orElseThrow().getState()).isEqualTo(AttachmentOperationState.COMMITTED);
+        assertThat(verifier.publishIfVerified(lease(persisting))).isEqualTo(AttachmentPublicationRepository.Result.ALREADY_PUBLISHED);
     }
 
     @Test

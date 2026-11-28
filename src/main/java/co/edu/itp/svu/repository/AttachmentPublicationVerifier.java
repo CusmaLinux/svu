@@ -45,27 +45,103 @@ public class AttachmentPublicationVerifier {
 
     public AttachmentPublicationRepository.Result publishIfVerified(Lease lease) {
         AttachmentOperation operation = operations.findCurrent(lease).orElse(null);
-        if (operation == null) return AttachmentPublicationRepository.Result.NOT_READY;
+        if (operation == null) {
+            return operations.findById(lease.version().id()).filter(this::committedForConfirmedOperation).isPresent()
+                ? AttachmentPublicationRepository.Result.ALREADY_PUBLISHED
+                : AttachmentPublicationRepository.Result.NOT_READY;
+        }
         Root existing = root(operation);
-        if (existing != null && committedForLease(existing.document(), operation, lease)) {
+        if (existing != null && committedForLease(existing, operation, lease)) {
             return AttachmentPublicationRepository.Result.ALREADY_PUBLISHED;
         }
         Optional<VerifiedAttachmentPublication> proof = verifyAndBind(lease);
-        return proof.map(publications::publish).orElse(AttachmentPublicationRepository.Result.NOT_READY);
+        if (proof.isPresent()) return publications.publish(proof.orElseThrow());
+
+        // Another verifier can commit after our initial PREPARING read but before our final binding check.
+        // Re-read through the same live lease and validate the committed root against the current manifest.
+        AttachmentOperation stillCurrent = operations.findCurrent(lease).orElse(null);
+        if (stillCurrent != null) {
+            Root observed = root(stillCurrent);
+            if (observed != null && committedForLease(observed, stillCurrent, lease)) {
+                return AttachmentPublicationRepository.Result.ALREADY_PUBLISHED;
+            }
+        } else if (operations.findById(lease.version().id()).filter(this::committedForConfirmedOperation).isPresent()) {
+            return AttachmentPublicationRepository.Result.ALREADY_PUBLISHED;
+        }
+        return AttachmentPublicationRepository.Result.NOT_READY;
     }
 
-    private static boolean committedForLease(Document root, AttachmentOperation operation, Lease lease) {
-        Document marker = root.get("publication", Document.class);
-        return (
-            marker != null &&
-            "COMMITTED".equals(marker.getString("state")) &&
-            operation.getId().equals(marker.getString("operation_id")) &&
-            Objects.equals(operation.getPublicationId(), marker.getString("publication_id")) &&
-            Objects.equals(operation.getRequestDigest(), marker.getString("digest")) &&
-            number(marker.get("manifest_revision"), -1) == lease.version().revision() &&
-            number(marker.get("fencing_token"), -1) == lease.fencing() &&
-            Objects.equals(number(marker.get("selected_generation"), -1), operation.getSelectedPhysicalGeneration())
-        );
+    private boolean committedForConfirmedOperation(AttachmentOperation operation) {
+        if (
+            operation.getState() != AttachmentOperationState.COMMITTED ||
+            operation.getFormatVersion() != 2 ||
+            operation.getSelectedPhysicalGeneration() == null ||
+            operation.getEvidence() == null ||
+            operation.getId() == null
+        ) return false;
+        Root root = root(operation);
+        if (root == null || !verifyCommittedParentOwnership(operation, root)) return false;
+        Document marker = root.document().get("publication", Document.class);
+        if (marker == null) return false;
+        var evidence = operation.getEvidence();
+        long revision = number(marker.get("revision"), -1);
+        if (
+            !"COMMITTED".equals(marker.getString("state")) ||
+            !operation.getId().equals(marker.getString("operation_id")) ||
+            !Objects.equals(operation.getPublicationId(), marker.getString("publication_id")) ||
+            !Objects.equals(operation.getRequestDigest(), marker.getString("digest")) ||
+            !Objects.equals(operation.getSelectedPhysicalGeneration(), number(marker.get("selected_generation"), -1)) ||
+            number(marker.get("fencing_token"), -1) < 1 ||
+            number(marker.get("manifest_revision"), -1) < 0 ||
+            (operation.getClaim() != null && operation.getClaim().getFencingToken() < number(marker.get("fencing_token"), -1)) ||
+            !Objects.equals(operation.getRequestDigest(), evidence.getRootDigest()) ||
+            !Objects.equals(revision, evidence.getPublicationRevision()) ||
+            !Objects.equals(
+                root.id(),
+                evidence.getPersistedCaseId() != null ? evidence.getPersistedCaseId() : evidence.getPersistedResponseId()
+            )
+        ) return false;
+        PhysicalGeneration selected = operation
+            .getPhysicalGenerations()
+            .stream()
+            .filter(generation -> generation.generation() == operation.getSelectedPhysicalGeneration())
+            .filter(generation -> generation.state() == GenerationState.VERIFIED)
+            .findFirst()
+            .orElse(null);
+        return selected != null && verifyFiles(operation, root, selected.entries());
+    }
+
+    private boolean verifyCommittedParentOwnership(AttachmentOperation operation, Root root) {
+        if (root.collection().equals("pqrs")) return Objects.equals(root.id(), operation.getCaseId());
+        if (!Objects.equals(root.id(), operation.getResponseId())) return false;
+        Document parent = mongo.getCollection("pqrs").find(new Document("_id", operation.getCaseId())).first();
+        if (parent == null || !isPublished(parent)) return false;
+        if (!refersTo(root.document().get("pqrs"), "pqrs", operation.getCaseId())) return false;
+        if (operation.getOperationType() != AttachmentOperationType.INSTITUTIONAL_RESPONSE_CREATE) return true;
+        Document marker = root.document().get("publication", Document.class);
+        return marker != null && marker.getString("authorized_office_id") != null && marker.get("authorization_revision") instanceof Number;
+    }
+
+    private boolean committedForLease(Root root, AttachmentOperation operation, Lease lease) {
+        Document marker = root.document().get("publication", Document.class);
+        boolean samePublication =
+            (marker != null &&
+                "COMMITTED".equals(marker.getString("state")) &&
+                operation.getId().equals(marker.getString("operation_id")) &&
+                Objects.equals(operation.getPublicationId(), marker.getString("publication_id")) &&
+                Objects.equals(operation.getRequestDigest(), marker.getString("digest")) &&
+                number(marker.get("manifest_revision"), -1) == lease.version().revision() &&
+                number(marker.get("fencing_token"), -1) == lease.fencing() &&
+                Objects.equals(number(marker.get("selected_generation"), -1), operation.getSelectedPhysicalGeneration()));
+        if (!samePublication || operation.getState() != AttachmentOperationState.PERSISTING) return false;
+        PhysicalGeneration selected = operation
+            .getPhysicalGenerations()
+            .stream()
+            .filter(generation -> generation.generation() == operation.getSelectedPhysicalGeneration())
+            .filter(generation -> generation.state() == GenerationState.VERIFIED)
+            .findFirst()
+            .orElse(null);
+        return selected != null && verifyParentOwnership(operation, root) && verifyFiles(operation, root, selected.entries());
     }
 
     private Optional<VerifiedAttachmentPublication> verifyAndBind(Lease lease) {

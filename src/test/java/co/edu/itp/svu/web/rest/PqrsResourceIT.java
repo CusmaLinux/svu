@@ -113,6 +113,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_FRONT_DESK_CS")
     void createPqrs() throws Exception {
         long databaseSizeBeforeCreate = getRepositoryCount();
         // Create the Pqrs
@@ -201,6 +202,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void getAllPqrs() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -219,6 +221,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void getPqrs() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -243,6 +246,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void putExistingPqrs() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -324,6 +328,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void partialUpdatePqrsWithPatch() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -351,6 +356,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void fullUpdatePqrsWithPatch() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -440,6 +446,7 @@ class PqrsResourceIT {
     }
 
     @Test
+    @WithMockUser(authorities = "ROLE_ADMIN")
     void deletePqrs() throws Exception {
         // Initialize the database
         insertedPqrs = pqrsRepository.save(pqrs);
@@ -453,6 +460,37 @@ class PqrsResourceIT {
 
         // Validate the database contains one less item
         assertDecrementedRepositoryCount(databaseSizeBeforeDelete);
+    }
+
+    @Test
+    @WithMockUser(authorities = "ROLE_USER")
+    void ordinaryUserCannotReadOrModifyCases() throws Exception {
+        insertedPqrs = pqrsRepository.save(pqrs);
+        long databaseSizeBeforeRequests = getRepositoryCount();
+        PqrsDTO updateDTO = pqrsMapper.toDto(pqrs);
+        updateDTO.setTitulo(UPDATED_TITULO);
+
+        restPqrsMockMvc.perform(get(ENTITY_API_URL)).andExpect(status().isForbidden());
+        restPqrsMockMvc.perform(get(ENTITY_API_URL_ID, pqrs.getId())).andExpect(status().isForbidden());
+        restPqrsMockMvc
+            .perform(
+                post(ENTITY_API_URL).contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(pqrsMapper.toDto(createEntity())))
+            )
+            .andExpect(status().isForbidden());
+        assertSameRepositoryCount(databaseSizeBeforeRequests);
+
+        restPqrsMockMvc
+            .perform(put(ENTITY_API_URL_ID, pqrs.getId()).contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(updateDTO)))
+            .andExpect(status().isForbidden());
+        restPqrsMockMvc
+            .perform(
+                patch(ENTITY_API_URL_ID, pqrs.getId()).contentType("application/merge-patch+json").content(om.writeValueAsBytes(updateDTO))
+            )
+            .andExpect(status().isForbidden());
+        restPqrsMockMvc.perform(delete(ENTITY_API_URL_ID, pqrs.getId())).andExpect(status().isForbidden());
+
+        assertSameRepositoryCount(databaseSizeBeforeRequests);
+        assertThat(pqrsRepository.findById(pqrs.getId()).orElseThrow().getTitulo()).isEqualTo(DEFAULT_TITULO);
     }
 
     protected long getRepositoryCount() {
