@@ -24,7 +24,7 @@ export default defineComponent({
 
     const trackingUrl = computed(() => {
       if (accessToken.value && baseURL) {
-        return `${baseURL}/public/pqrs/track/${accessToken.value}`;
+        return `${baseURL}/public/pqrs/track#${accessToken.value}`;
       }
       return null;
     });
@@ -47,9 +47,9 @@ export default defineComponent({
     };
 
     onMounted(() => {
-      const tokenFromQuery = route.query.accessToken;
-      if (typeof tokenFromQuery === 'string' && tokenFromQuery) {
-        accessToken.value = tokenFromQuery;
+      const tokenFromFragment = route.hash.startsWith('#') ? route.hash.slice(1) : '';
+      if (tokenFromFragment) {
+        accessToken.value = tokenFromFragment;
       } else {
         router.push('/');
       }

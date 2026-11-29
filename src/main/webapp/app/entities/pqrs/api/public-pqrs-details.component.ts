@@ -97,6 +97,7 @@ export default defineComponent({
       if (props.accessToken) {
         return props.accessToken;
       }
+      if (route.hash.startsWith('#')) return route.hash.slice(1);
       if (route.params.accessToken) {
         return route.params.accessToken as string;
       }
@@ -216,7 +217,7 @@ export default defineComponent({
       }
 
       try {
-        await pqrsService().submitSatisfactionSurvey(pqrs.value?.accessToken, survey.value);
+        await pqrsService().submitSatisfactionSurvey(effectiveAccessToken.value, survey.value);
         alertService.showSuccess('¡Gracias por sus comentarios!');
         closeSatisfactionSurveyModal();
       } catch (error: any) {

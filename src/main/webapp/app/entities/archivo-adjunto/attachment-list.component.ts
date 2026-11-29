@@ -21,7 +21,7 @@ export default defineComponent({
 
     const downloadAttachedFile = async (
       attachmentId: string | undefined,
-      fileURL: string | undefined | null,
+      _fileURL: string | undefined | null,
       fileName: string | undefined,
     ) => {
       if (!attachmentId || !fileName) return;
@@ -30,9 +30,7 @@ export default defineComponent({
           ? await archivoAdjuntoService().downloadForCitizen(props.accessToken, attachmentId)
           : props.caseId
             ? await archivoAdjuntoService().downloadForCase(props.caseId, attachmentId)
-            : fileURL
-              ? await archivoAdjuntoService().downloadAttachedFile(fileURL)
-              : null;
+            : null;
         if (!result) return;
         const link = document.createElement('a');
         const url = window.URL.createObjectURL(result.blob);

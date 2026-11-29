@@ -12,10 +12,6 @@
       <font-awesome-icon icon="asterisk" />
       <span v-text="t$('global.menu.entities.oficina')"></span>
     </b-dropdown-item>
-    <b-dropdown-item v-can="['view', 'attached_files']" to="/archivo-adjunto">
-      <font-awesome-icon icon="asterisk" />
-      <span v-text="t$('global.menu.entities.archivoAdjunto')"></span>
-    </b-dropdown-item>
     <b-dropdown-item v-can="['view', 'reports']" to="/informe-pqrs">
       <font-awesome-icon icon="asterisk" />
       <span v-text="t$('global.menu.entities.informePqrs')"></span>

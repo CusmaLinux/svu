@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Size;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Transient;
@@ -51,6 +53,18 @@ public class Pqrs implements Serializable {
     @Indexed(unique = true, sparse = true)
     @Field("access_token")
     private String accessToken;
+
+    @Field("access_recovery_hash")
+    private String accessRecoveryHash;
+
+    @Field("access_recovery_expires_at")
+    private Instant accessRecoveryExpiresAt;
+
+    @Field("access_recovery_requested_at")
+    private Instant accessRecoveryRequestedAt;
+
+    @Field("citizen_access_audit")
+    private List<Map<String, Object>> citizenAccessAudit;
 
     @Field("days_to_reply")
     private Integer daysToReply;
@@ -395,6 +409,38 @@ public class Pqrs implements Serializable {
 
     public void setAccessToken(String accessToken) {
         this.accessToken = accessToken;
+    }
+
+    public String getAccessRecoveryHash() {
+        return accessRecoveryHash;
+    }
+
+    public void setAccessRecoveryHash(String accessRecoveryHash) {
+        this.accessRecoveryHash = accessRecoveryHash;
+    }
+
+    public Instant getAccessRecoveryExpiresAt() {
+        return accessRecoveryExpiresAt;
+    }
+
+    public void setAccessRecoveryExpiresAt(Instant accessRecoveryExpiresAt) {
+        this.accessRecoveryExpiresAt = accessRecoveryExpiresAt;
+    }
+
+    public Instant getAccessRecoveryRequestedAt() {
+        return accessRecoveryRequestedAt;
+    }
+
+    public void setAccessRecoveryRequestedAt(Instant accessRecoveryRequestedAt) {
+        this.accessRecoveryRequestedAt = accessRecoveryRequestedAt;
+    }
+
+    public List<Map<String, Object>> getCitizenAccessAudit() {
+        return citizenAccessAudit;
+    }
+
+    public void setCitizenAccessAudit(List<Map<String, Object>> citizenAccessAudit) {
+        this.citizenAccessAudit = citizenAccessAudit;
     }
 
     public void setFechaCreacion(Instant fechaCreacion) {

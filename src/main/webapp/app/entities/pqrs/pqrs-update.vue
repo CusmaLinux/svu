@@ -119,11 +119,8 @@
                   >
                     <div>
                       <font-awesome-icon icon="paperclip" class="text-muted mr-2" />
-                      <b-link @click="downloadAttachedFile(file.urlArchivo, file.nombre)">{{ file.nombre }}</b-link>
+                      <b-link @click="downloadAttachedFile(file.id, file.nombre)">{{ file.nombre }}</b-link>
                     </div>
-                    <b-button variant="link" class="p-0 text-danger" @click="removeExistingFile(index)" v-b-tooltip.hover title="Eliminar">
-                      <font-awesome-icon icon="times-circle" />
-                    </b-button>
                   </b-list-group-item>
                   <!-- New Files (to be uploaded) -->
                   <b-list-group-item

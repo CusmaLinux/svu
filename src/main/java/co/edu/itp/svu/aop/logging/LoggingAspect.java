@@ -70,7 +70,15 @@ public class LoggingAspect {
         "|| execution(* co.edu.itp.svu.service.PqrsService.findPqrsById(..)) " +
         "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.getPublicPqrsByAccessToken(..)) " +
         "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.submitPublicResponse(..)) " +
-        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.getPqrs(..))"
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.submitSatisfactionSurvey(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.getPqrs(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.saveSatisfactionSurvey(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.requestCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.completeCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.assistedCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.requestCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.completeCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.assistedCitizenAccessRecovery(..))"
     )
     public void responseDataPointcut() {}
 

@@ -16,10 +16,6 @@ const Respuesta = () => import('@/entities/respuesta/respuesta.vue');
 const RespuestaUpdate = () => import('@/entities/respuesta/respuesta-update.vue');
 const RespuestaDetails = () => import('@/entities/respuesta/respuesta-details.vue');
 
-const ArchivoAdjunto = () => import('@/entities/archivo-adjunto/archivo-adjunto.vue');
-const ArchivoAdjuntoUpdate = () => import('@/entities/archivo-adjunto/archivo-adjunto-update.vue');
-const ArchivoAdjuntoDetails = () => import('@/entities/archivo-adjunto/archivo-adjunto-details.vue');
-
 const Notification = () => import('@/entities/notification/notification.vue');
 const NotificationDetails = () => import('@/entities/notification/notification-details.vue');
 
@@ -104,30 +100,6 @@ export default {
       name: 'RespuestaView',
       component: RespuestaDetails,
       meta: { authorities: [Authority.ADMIN, Authority.FUNCTIONARY, Authority.FRONT_DESK_CS] },
-    },
-    {
-      path: 'archivo-adjunto',
-      name: 'ArchivoAdjunto',
-      component: ArchivoAdjunto,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/new',
-      name: 'ArchivoAdjuntoCreate',
-      component: ArchivoAdjuntoUpdate,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/:archivoAdjuntoId/edit',
-      name: 'ArchivoAdjuntoEdit',
-      component: ArchivoAdjuntoUpdate,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/:archivoAdjuntoId/view',
-      name: 'ArchivoAdjuntoView',
-      component: ArchivoAdjuntoDetails,
-      meta: { authorities: [Authority.ADMIN] },
     },
     {
       path: 'notificaciones',

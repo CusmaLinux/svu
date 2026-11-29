@@ -55,7 +55,7 @@ public class PqrsResource {
     @Value("${jhipster.clientApp.name}")
     private String applicationName;
 
-    @Value("${svu.attachments.secure-writers-enabled:false}")
+    @Value("${svu.attachments.secure-writers-enabled:true}")
     private boolean secureAttachmentWritersEnabled;
 
     private final PqrsService pqrsService;
@@ -226,14 +226,7 @@ public class PqrsResource {
         }
         PublicPqrsDTO result = pqrsService.createPublicPqrs(publicPqrsDTO);
 
-        URI locationUri = ServletUriComponentsBuilder.fromCurrentContextPath()
-            .path("/api/public/pqrs/{accessToken}")
-            .buildAndExpand(result.getAccessToken())
-            .toUri();
-
-        return ResponseEntity.created(locationUri)
-            .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, "pqrs", result.getAccessToken()))
-            .body(result);
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(org.springframework.http.CacheControl.noStore()).body(result);
     }
 
     @PostMapping(value = "/public/pqrs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -248,13 +241,7 @@ public class PqrsResource {
             throw new BadRequestAlertException("A new public pqrs cannot already have an ID", "pqrs", "idexists");
         }
         PublicPqrsDTO result = pqrsService.createPublicPqrs(publicPqrsDTO, files, requestKey);
-        URI locationUri = ServletUriComponentsBuilder.fromCurrentContextPath()
-            .path("/api/public/pqrs/{accessToken}")
-            .buildAndExpand(result.getAccessToken())
-            .toUri();
-        return ResponseEntity.created(locationUri)
-            .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, "pqrs", result.getAccessToken()))
-            .body(result);
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(org.springframework.http.CacheControl.noStore()).body(result);
     }
 
     /**
@@ -268,7 +255,9 @@ public class PqrsResource {
     @GetMapping("/public/pqrs/{access_token}")
     public ResponseEntity<PublicPqrsDTO> getPublicPqrsByAccessToken(@PathVariable("access_token") String access_token) {
         Optional<PublicPqrsDTO> publicPqrsDTO = pqrsService.findPublicPqrsByAccessToken(access_token);
-        return ResponseUtil.wrapOrNotFound(publicPqrsDTO);
+        return publicPqrsDTO
+            .map(dto -> ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(dto))
+            .orElseGet(() -> ResponseEntity.notFound().cacheControl(org.springframework.http.CacheControl.noStore()).build());
     }
 
     /**
@@ -359,15 +348,44 @@ public class PqrsResource {
      *         string in the body,
      *         or with status 404 (Not Found) if the file number does not exist.
      */
-    @GetMapping(value = "/public/pqrs/consult/{fileNumber}", produces = MediaType.TEXT_PLAIN_VALUE)
+    @PostMapping(value = "/public/pqrs/access-recovery", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ValidateRecaptcha
-    public ResponseEntity<String> retrieveAccessTokenByFileNumber(@PathVariable String fileNumber) {
-        LOG.debug("REST request to get access token for file number: {}", fileNumber);
-
-        Optional<String> accessToken = pqrsService.findAccessTokenByFileNumber(fileNumber);
-
-        return accessToken.map(token -> ResponseEntity.ok(token)).orElse(new ResponseEntity<>(HttpStatus.NOT_FOUND));
+    public ResponseEntity<Void> requestCitizenAccessRecovery(@RequestBody AccessRecoveryRequest request) {
+        if (request.fileNumber() != null && request.fileNumber().length() <= 32) {
+            pqrsService.requestCitizenAccessRecovery(request.fileNumber());
+        }
+        return ResponseEntity.accepted().cacheControl(org.springframework.http.CacheControl.noStore()).build();
     }
+
+    @PostMapping("/public/pqrs/access-recovery/complete")
+    public ResponseEntity<AccessRecoveryResult> completeCitizenAccessRecovery(@RequestBody AccessRecoveryCompletion request) {
+        Optional<String> replacement = request.challenge() != null && request.challenge().length() <= 128
+            ? pqrsService.completeCitizenAccessRecovery(request.challenge())
+            : Optional.empty();
+        return ResponseEntity.ok()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(new AccessRecoveryResult(replacement.orElse(null)));
+    }
+
+    @PostMapping("/pqrs/{id}/access-recovery/assisted")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_FRONT_DESK_CS')")
+    public ResponseEntity<AccessRecoveryResult> assistedCitizenAccessRecovery(
+        @PathVariable String id,
+        @RequestBody AccessRecoveryAssistance request
+    ) {
+        if (request == null || !request.institutionalVerificationCompleted()) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(new AccessRecoveryResult(pqrsService.assistedCitizenAccessRecovery(id, request.institutionalVerificationCompleted())));
+    }
+
+    public record AccessRecoveryRequest(String fileNumber) {}
+
+    public record AccessRecoveryCompletion(String challenge) {}
+
+    public record AccessRecoveryAssistance(boolean institutionalVerificationCompleted) {}
+
+    public record AccessRecoveryResult(String accessToken) {}
 
     /**
      * {@code POST  /public/pqrs/{accessToken}/survey} : Submits a satisfaction survey for a given PQRS.
@@ -383,11 +401,8 @@ public class PqrsResource {
         @PathVariable String accessToken,
         @Valid @RequestBody CreateSatisfactionSurveyDTO surveyDTO
     ) {
-        LOG.debug("REST request to submit satisfaction survey for PQRS with token: {}", accessToken);
         pqrsService.saveSatisfactionSurvey(accessToken, surveyDTO);
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .headers(HeaderUtil.createAlert(applicationName, "survey.submitted", accessToken))
-            .build();
+        return ResponseEntity.status(HttpStatus.CREATED).headers(HeaderUtil.createAlert(applicationName, "survey.submitted", "")).build();
     }
 
     /**

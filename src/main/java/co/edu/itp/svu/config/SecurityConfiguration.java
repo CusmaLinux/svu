@@ -47,7 +47,7 @@ public class SecurityConfiguration {
                 headers
                     .contentSecurityPolicy(csp -> csp.policyDirectives(jHipsterProperties.getSecurity().getContentSecurityPolicy()))
                     .frameOptions(FrameOptionsConfig::sameOrigin)
-                    .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                    .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
                     .permissionsPolicy(permissions ->
                         permissions.policy(
                             "camera=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), sync-xhr=()"
@@ -86,7 +86,8 @@ public class SecurityConfiguration {
                         .requestMatchers(mvc.pattern(HttpMethod.GET, "/api/oficinas/oficinas/{id}")).authenticated()
                         .requestMatchers(mvc.pattern("/api/oficinas/**"), mvc.pattern("/api/users"))
                         .hasAnyAuthority(AuthoritiesConstants.ADMIN)
-                        .requestMatchers(mvc.pattern("/api/archivo-adjuntos/**")).permitAll()
+                        // The old attachment API has no parent-context checks and is intentionally closed.
+                        .requestMatchers(mvc.pattern("/api/archivo-adjuntos/**")).denyAll()
                         // Report downloads must not fall through to the generic authenticated /api/** rule.
                         // Preserve access for current administrators; dedicated reporting access is opt-in.
                         .requestMatchers(mvc.pattern("/api/reports/**"))

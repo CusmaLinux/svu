@@ -22,17 +22,13 @@ export default class PqrsService {
     });
   }
 
-  public retrieveAccessTokenByFileNumber(fileNumber: string, headers?: any): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
-      axios
-        .get(`${publicApiUrl}/consult/${fileNumber}`, { headers })
-        .then(res => {
-          resolve(res.data);
-        })
-        .catch(err => {
-          reject(err);
-        });
-    });
+  public requestAccessRecovery(fileNumber: string, headers?: any): Promise<void> {
+    return axios.post(`${publicApiUrl}/access-recovery`, { fileNumber }, { headers });
+  }
+
+  public async completeAccessRecovery(challenge: string): Promise<{ accessToken: string | null }> {
+    const response = await axios.post(`${publicApiUrl}/access-recovery/complete`, { challenge });
+    return response.data;
   }
 
   public findPublicByAccessToken(accessToken: string): Promise<IPqrs> {

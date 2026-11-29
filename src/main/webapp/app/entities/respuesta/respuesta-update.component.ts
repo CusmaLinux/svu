@@ -29,7 +29,6 @@ export default defineComponent({
     const respuesta: Ref<IRespuesta> = ref(new Respuesta());
     const files = ref<File[]>([]);
     const existingFilesInfo: Ref<IArchivoAdjunto[]> = ref([]);
-    const filesToDelete: Ref<string[]> = ref([]);
     const fileInput = ref<HTMLInputElement | null>(null);
     const isUploading = ref(false);
     const errorMessage = ref<string | null>(null);
@@ -81,7 +80,6 @@ export default defineComponent({
     };
 
     const previousState = () => {
-      filesToDelete.value = [];
       router.go(-1);
     };
 
@@ -144,20 +142,10 @@ export default defineComponent({
       files.value = files.value.filter((_, i) => i !== index);
     };
 
-    const removeExistingFile = (index: number) => {
-      if (existingFilesInfo.value?.[index]) {
-        const fileToRemove = existingFilesInfo.value[index];
-        if (fileToRemove.urlArchivo && !filesToDelete.value.includes(fileToRemove.urlArchivo)) {
-          filesToDelete.value.push(fileToRemove.urlArchivo);
-        }
-        existingFilesInfo.value.splice(index, 1);
-      }
-    };
-
-    const downloadAttachedFile = async (fileURL: string | undefined | null, fileName: string | undefined) => {
-      if (!fileURL || !fileName) return;
+    const downloadAttachedFile = async (attachmentId: string | undefined, fileName: string | undefined) => {
+      if (!respuesta.value.pqrs?.id || !attachmentId || !fileName) return;
       try {
-        const { blob } = await archivoAdjuntoService().downloadAttachedFile(fileURL);
+        const { blob } = await archivoAdjuntoService().downloadForCase(respuesta.value.pqrs.id, attachmentId);
         const link = document.createElement('a');
         const url = window.URL.createObjectURL(blob);
         link.href = url;
@@ -185,11 +173,6 @@ export default defineComponent({
       isSaving.value = true;
 
       try {
-        if (filesToDelete.value.length > 0) {
-          await archivoAdjuntoService().deleteMultiple(filesToDelete.value);
-          filesToDelete.value = [];
-        }
-
         const payload: IRespuesta = { ...respuesta.value };
 
         if (payload.pqrs && payload.pqrs.id) {
@@ -221,7 +204,6 @@ export default defineComponent({
     };
 
     onMounted(async () => {
-      filesToDelete.value = [];
       if (route.params?.respuestaId) {
         await retrieveRespuesta(route.params.respuestaId as string);
       }
@@ -250,7 +232,6 @@ export default defineComponent({
       triggerFileInput,
       onFileChange,
       removeFile,
-      removeExistingFile,
       downloadAttachedFile,
       isUploading,
     };

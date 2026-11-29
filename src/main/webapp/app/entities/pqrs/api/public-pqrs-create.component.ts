@@ -1,4 +1,4 @@
-import { computed, defineComponent, inject, ref, onUnmounted, type Ref, watch } from 'vue';
+import { computed, defineComponent, inject, ref, type Ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useVuelidate } from '@vuelidate/core';
@@ -23,7 +23,6 @@ export default defineComponent({
     const { getToken } = useRecaptcha();
 
     const files = ref<File[]>([]);
-    const filesToDelete: Ref<string[]> = ref([]);
     const fileInput = ref<HTMLInputElement | null>(null);
     const isUploading = ref(false);
     const idempotencyKey = ref<string | null>(null);
@@ -76,17 +75,13 @@ export default defineComponent({
     });
 
     const navigateToVerifyPage = (accessToken: string | undefined) => {
-      filesToDelete.value = [];
       router.push({
         name: 'PublicPqrsVerify',
-        query: {
-          accessToken: accessToken,
-        },
+        hash: accessToken ? `#${encodeURIComponent(accessToken)}` : '',
       });
     };
 
     const previousState = () => {
-      filesToDelete.value = [];
       router.go(-1);
     };
 
@@ -112,26 +107,6 @@ export default defineComponent({
         target.value = '';
       }
     };
-    const downloadAttachedFile = async (fileURL: string | undefined | null, fileName: string | undefined) => {
-      if (!fileURL && !fileName) {
-        return;
-      }
-      try {
-        if (fileURL && fileName) {
-          const { blob } = await archivoAdjuntoService().downloadAttachedFile(fileURL);
-          const link = document.createElement('a');
-          const url = window.URL.createObjectURL(blob);
-          link.href = url;
-          link.setAttribute('download', fileName);
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          window.URL.revokeObjectURL(url);
-        }
-      } catch (error: any) {
-        alertService.showHttpError(error.response ?? 'Ocurrió un error inesperado.');
-      }
-    };
     const onDrop = (event: DragEvent) => {
       event.preventDefault();
       if (isUploading.value) {
@@ -150,15 +125,6 @@ export default defineComponent({
         }
 
         isSaving.value = true;
-        if (filesToDelete.value.length > 0) {
-          await archivoAdjuntoService().deleteMultiple(filesToDelete.value);
-          filesToDelete.value = [];
-        }
-
-        if (files.value.length > 0) {
-          await uploadFiles();
-          pqrs.value._transientAttachments = archivosAdjuntosDTO.value.map(attachedFile => ({ id: attachedFile.id }));
-        }
         isUploading.value = true;
         const formData = new FormData();
         const request = { ...pqrs.value, _transientAttachments: [] };
@@ -179,10 +145,6 @@ export default defineComponent({
         isSaving.value = false;
       }
     };
-
-    onUnmounted(() => {
-      filesToDelete.value = [];
-    });
 
     const dataUtils = useDataUtils();
     const validations = useValidation();
@@ -217,7 +179,6 @@ export default defineComponent({
       isSaving,
       currentLanguage,
       files,
-      downloadAttachedFile,
       fileInput,
       onFileChange,
       triggerFileInput,

@@ -31,7 +31,6 @@ export default defineComponent({
 
     const files = ref<File[]>([]);
     const existingFilesInfo: Ref<IArchivoAdjunto[]> = ref([]);
-    const filesToDelete: Ref<string[]> = ref([]);
     const fileInput = ref<HTMLInputElement | null>(null);
     const isUploading = ref(false);
     const idempotencyKey = ref<string | null>(null);
@@ -121,7 +120,6 @@ export default defineComponent({
       }
     };
     const previousState = () => {
-      filesToDelete.value = [];
       router.go(-1);
     };
 
@@ -130,17 +128,6 @@ export default defineComponent({
 
       if (fileInput.value) {
         fileInput.value.value = '';
-      }
-    };
-    const removeExistingFile = (index: number) => {
-      if (existingFilesInfo.value && Array.isArray(existingFilesInfo.value) && existingFilesInfo.value[index]) {
-        const fileToRemove = existingFilesInfo.value[index];
-
-        if (fileToRemove.urlArchivo && !filesToDelete.value.includes(fileToRemove.urlArchivo)) {
-          filesToDelete.value.push(fileToRemove.urlArchivo);
-        }
-
-        existingFilesInfo.value = existingFilesInfo.value.filter((_, currentIndex) => currentIndex !== index);
       }
     };
     const triggerFileInput = () => {
@@ -157,13 +144,13 @@ export default defineComponent({
         target.value = '';
       }
     };
-    const downloadAttachedFile = async (fileURL: string | undefined | null, fileName: string | undefined) => {
+    const downloadAttachedFile = async (attachmentId: string | undefined, fileName: string | undefined) => {
       if (!fileURL && !fileName) {
         return;
       }
       try {
-        if (fileURL && fileName) {
-          const { blob } = await archivoAdjuntoService().downloadAttachedFile(fileURL);
+        if (pqrs.value.id && attachmentId && fileName) {
+          const { blob } = await archivoAdjuntoService().downloadForCase(pqrs.value.id, attachmentId);
           const link = document.createElement('a');
           const url = window.URL.createObjectURL(blob);
           link.href = url;
@@ -195,10 +182,6 @@ export default defineComponent({
         let savedPqrs;
         if (pqrs.value.id) {
           if (files.value.length > 0) throw new Error('Los adjuntos de un expediente existente no se pueden añadir desde esta operación.');
-          if (filesToDelete.value.length > 0) {
-            await archivoAdjuntoService().deleteMultiple(filesToDelete.value);
-            filesToDelete.value = [];
-          }
           savedPqrs = await pqrsService().update(pqrs.value);
           alertService.showInfo(t$('ventanillaUnicaApp.pqrs.updated', { param: savedPqrs.id }));
         } else {
@@ -222,9 +205,7 @@ export default defineComponent({
       }
     };
 
-    onUnmounted(() => {
-      filesToDelete.value = [];
-    });
+    onUnmounted(() => {});
 
     if (route.params?.pqrsId) {
       retrievePqrs(route.params.pqrsId as string);
@@ -284,7 +265,6 @@ export default defineComponent({
       onFileChange,
       triggerFileInput,
       removeFile,
-      removeExistingFile,
       save,
       isUploading,
       statesPqrsOptions,

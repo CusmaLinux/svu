@@ -75,9 +75,7 @@ public class ArchivoAdjuntoService {
 
     @Transactional(readOnly = true)
     public Page<ArchivoAdjuntoDTO> search(String criteria, Pageable pageable) {
-        LOG.debug("Request to search for a page of Attached files for query {}", criteria);
-
-        return archivoAdjuntoRepository.search(criteria, pageable).map(this::toPresentationDto);
+        throw new AccessDeniedException("Context-free attachment search is disabled");
     }
 
     /**
@@ -87,10 +85,7 @@ public class ArchivoAdjuntoService {
      * @return the persisted entity.
      */
     public ArchivoAdjuntoDTO save(ArchivoAdjuntoDTO archivoAdjuntoDTO) {
-        LOG.debug("Request to save ArchivoAdjunto : {}", archivoAdjuntoDTO);
-        ArchivoAdjunto archivoAdjunto = archivoAdjuntoMapper.toEntity(archivoAdjuntoDTO);
-        archivoAdjunto = archivoAdjuntoRepository.save(archivoAdjunto);
-        return toPresentationDto(archivoAdjunto);
+        throw new AccessDeniedException("Context-free attachment creation is disabled");
     }
 
     /**
@@ -100,13 +95,7 @@ public class ArchivoAdjuntoService {
      * @return the persisted entity.
      */
     public ArchivoAdjuntoDTO update(ArchivoAdjuntoDTO archivoAdjuntoDTO) {
-        LOG.debug("Request to update ArchivoAdjunto : {}", archivoAdjuntoDTO);
-        if (attachmentVisibility.isManaged(archivoAdjuntoDTO.getId())) throw new AccessDeniedException(
-            "Published attachment metadata is immutable"
-        );
-        ArchivoAdjunto archivoAdjunto = archivoAdjuntoMapper.toEntity(archivoAdjuntoDTO);
-        archivoAdjunto = archivoAdjuntoRepository.save(archivoAdjunto);
-        return toPresentationDto(archivoAdjunto);
+        throw new AccessDeniedException("Context-free attachment update is disabled");
     }
 
     /**
@@ -116,31 +105,7 @@ public class ArchivoAdjuntoService {
      * @return the persisted entity.
      */
     public Optional<ArchivoAdjuntoDTO> partialUpdate(ArchivoAdjuntoDTO archivoAdjuntoDTO) {
-        LOG.debug("Request to partially update ArchivoAdjunto : {}", archivoAdjuntoDTO);
-
-        return archivoAdjuntoRepository
-            .findById(archivoAdjuntoDTO.getId())
-            .map(existingArchivoAdjunto -> {
-                if (attachmentVisibility.isManaged(existingArchivoAdjunto.getId())) {
-                    throw new AccessDeniedException("Published attachment metadata is immutable");
-                }
-                if (archivoAdjuntoDTO.getNombre() != null) {
-                    existingArchivoAdjunto.setNombre(archivoAdjuntoDTO.getNombre());
-                }
-                if (archivoAdjuntoDTO.getTipo() != null) {
-                    existingArchivoAdjunto.setTipo(archivoAdjuntoDTO.getTipo());
-                }
-                if (archivoAdjuntoDTO.getUrlArchivo() != null) {
-                    existingArchivoAdjunto.setUrlArchivo(archivoAdjuntoDTO.getUrlArchivo());
-                }
-                if (archivoAdjuntoDTO.getFechaSubida() != null) {
-                    existingArchivoAdjunto.setFechaSubida(archivoAdjuntoDTO.getFechaSubida());
-                }
-
-                return existingArchivoAdjunto;
-            })
-            .map(archivoAdjuntoRepository::save)
-            .map(this::toPresentationDto);
+        throw new AccessDeniedException("Context-free attachment update is disabled");
     }
 
     /**
@@ -149,13 +114,7 @@ public class ArchivoAdjuntoService {
      * @return the list of entities.
      */
     public List<ArchivoAdjuntoDTO> findAll() {
-        LOG.debug("Request to get all ArchivoAdjuntos");
-        return archivoAdjuntoRepository
-            .findAll()
-            .stream()
-            .filter(file -> attachmentVisibility.isVisible(file.getId()))
-            .map(archivoAdjuntoMapper::toDto)
-            .collect(Collectors.toCollection(LinkedList::new));
+        throw new AccessDeniedException("Context-free attachment listing is disabled");
     }
 
     /**
@@ -165,11 +124,7 @@ public class ArchivoAdjuntoService {
      * @return the entity.
      */
     public Optional<ArchivoAdjuntoDTO> findOne(String id) {
-        LOG.debug("Request to get ArchivoAdjunto : {}", id);
-        return archivoAdjuntoRepository
-            .findById(id)
-            .filter(file -> attachmentVisibility.isVisible(file.getId()))
-            .map(this::toPresentationDto);
+        throw new AccessDeniedException("Context-free attachment lookup is disabled");
     }
 
     /**
@@ -178,10 +133,7 @@ public class ArchivoAdjuntoService {
      * @param id the id of the entity.
      */
     public void delete(String id) {
-        LOG.debug("Request to delete ArchivoAdjunto : {}", id);
-        if (attachmentVisibility.isManaged(id)) throw new AccessDeniedException("Published attachments are immutable");
-        if (!attachmentVisibility.isVisible(id)) throw new AccessDeniedException("Attachment is not published");
-        archivoAdjuntoRepository.deleteById(id);
+        throw new AccessDeniedException("Context-free attachment deletion is disabled");
     }
 
     /**
@@ -190,24 +142,11 @@ public class ArchivoAdjuntoService {
      * @param urlArchivo the urlArchivo of the entity.
      */
     public void deleteByFileURL(String fileURL) {
-        LOG.debug("Request to delete ArchivoAdjunto : {}", fileURL);
-        if (attachmentVisibility.isManagedKey(fileURL)) throw new AccessDeniedException("Published attachments are immutable");
-        if (!attachmentVisibility.isVisibleKey(fileURL)) throw new AccessDeniedException("Attachment is not published");
-        archivoAdjuntoRepository.deleteByUrlArchivo(fileURL);
+        throw new AccessDeniedException("Context-free attachment deletion is disabled");
     }
 
     public File downloadFile(String fileName) throws IOException {
-        LOG.debug("Request to download a file");
-        if (!attachmentVisibility.isVisibleKey(fileName)) throw new AccessDeniedException("Attachment is not published");
-
-        Path rootLocation = Path.of(this.uploadDir);
-        Path filePath = rootLocation.resolve(fileName);
-
-        if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
-            return filePath.toFile();
-        } else {
-            throw new IOException("File doesn't exist or isn't a valid file");
-        }
+        throw new AccessDeniedException("Context-free physical attachment download is disabled");
     }
 
     public ContextualDownload openForCase(String caseId, String attachmentId, String citizenToken) throws IOException {
@@ -251,85 +190,15 @@ public class ArchivoAdjuntoService {
     }
 
     public void deleteFile(String fileName) throws IOException {
-        LOG.debug("Request to delete a file");
-        if (attachmentVisibility.isManagedKey(fileName)) throw new AccessDeniedException("Published attachments are immutable");
-        if (!attachmentVisibility.isVisibleKey(fileName)) throw new AccessDeniedException("Attachment is not published");
-
-        Path rootLocation = Path.of(this.uploadDir);
-        Path filePath = rootLocation.resolve(fileName);
-
-        if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
-            Files.delete(filePath);
-        } else {
-            throw new IOException("File doesn't exist or isn't a valid file");
-        }
+        throw new AccessDeniedException("Context-free physical attachment deletion is disabled");
     }
 
     public ArchivoAdjuntoDTO saveFile(MultipartFile file) {
-        LOG.debug("Request to save one or more files");
-        Path rootLocation = Path.of(this.uploadDir);
-
-        String originalName = Objects.requireNonNull(file.getOriginalFilename());
-        String extension = originalName.substring(originalName.lastIndexOf('.'));
-        String uniqueName = originalName + "_" + UUID.randomUUID() + extension;
-        Path pathFile = rootLocation.resolve(uniqueName);
-
-        if (!Files.exists(rootLocation)) {
-            try {
-                Files.createDirectories(rootLocation);
-            } catch (IOException e) {
-                throw new RuntimeException("It was not possible to create the file", e);
-            }
-        }
-
-        try {
-            file.transferTo(pathFile);
-        } catch (IOException e) {
-            throw new RuntimeException("Error when saving the file", e);
-        }
-
-        ArchivoAdjunto attachedFile = new ArchivoAdjunto()
-            .nombre(originalName)
-            .tipo(file.getContentType())
-            .urlArchivo(uniqueName)
-            .fechaSubida(Instant.now());
-
-        ArchivoAdjuntoDTO attachedFileDTO = convertToDTO(attachedFile);
-        attachedFile = this.archivoAdjuntoRepository.save(attachedFile);
-        attachedFileDTO = this.archivoAdjuntoMapper.toDto(attachedFile);
-        return attachedFileDTO;
+        throw new AccessDeniedException("Independent attachment upload is disabled");
     }
 
     public ArchivoAdjunto saveFileMetadata(MultipartFile file) {
-        LOG.debug("Request to save one or more files");
-        Path rootLocation = Path.of(this.uploadDir);
-
-        String originalName = Objects.requireNonNull(file.getOriginalFilename());
-        String extension = originalName.substring(originalName.lastIndexOf('.'));
-        String uniqueName = originalName + "_" + UUID.randomUUID() + extension;
-        Path pathFile = rootLocation.resolve(uniqueName);
-
-        if (!Files.exists(rootLocation)) {
-            try {
-                Files.createDirectories(rootLocation);
-            } catch (IOException e) {
-                throw new RuntimeException("It was not possible to create the file", e);
-            }
-        }
-
-        try {
-            file.transferTo(pathFile);
-        } catch (IOException e) {
-            throw new RuntimeException("Error when saving the file", e);
-        }
-
-        ArchivoAdjunto attachedFile = new ArchivoAdjunto();
-        attachedFile.setNombre(originalName);
-        attachedFile.setTipo(file.getContentType());
-        attachedFile.setUrlArchivo(uniqueName);
-        attachedFile.setFechaSubida(Instant.now());
-
-        return attachedFile;
+        throw new AccessDeniedException("Independent attachment preparation is disabled");
     }
 
     private ArchivoAdjuntoDTO convertToDTO(ArchivoAdjunto archivo) {

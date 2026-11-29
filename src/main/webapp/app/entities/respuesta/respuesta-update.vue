@@ -70,19 +70,10 @@
                     <div class="d-flex justify-content-between align-items-center">
                       <font-awesome-icon icon="paperclip" class="text-muted" />
 
-                      <b-button variant="link" class="p-0 text-left" @click="downloadAttachedFile(file.urlArchivo, file.nombre)">
+                      <b-button variant="link" class="p-0 text-left" @click="downloadAttachedFile(file.id, file.nombre)">
                         {{ file.nombre }}
                       </b-button>
                     </div>
-                    <b-button
-                      variant="link"
-                      class="p-0 text-danger"
-                      @click="removeExistingFile(index)"
-                      v-b-tooltip.hover
-                      title="Eliminar archivo"
-                    >
-                      <font-awesome-icon icon="times-circle" />
-                    </b-button>
                   </b-list-group-item>
                 </transition-group>
 

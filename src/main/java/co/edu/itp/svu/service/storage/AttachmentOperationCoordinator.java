@@ -62,7 +62,7 @@ public class AttachmentOperationCoordinator {
         ResponsePublicationGate responseGate,
         MongoTemplate mongo,
         @Value("${svu.attachments.operation-identity-secret:}") String operationIdentitySecret,
-        @Value("${svu.attachments.secure-writers-enabled:false}") boolean secureWritersEnabled
+        @Value("${svu.attachments.secure-writers-enabled:true}") boolean secureWritersEnabled
     ) {
         this.operations = operations;
         this.storage = storage;

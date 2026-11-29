@@ -36,7 +36,7 @@ public class RecaptchaAspect {
         String token = request.getHeader(RECAPTCHA_HEADER);
 
         if (!recaptchaService.verify(token)) {
-            LOG.warn("Recaptcha validation failed for request: {}", request.getRequestURI());
+            LOG.warn("reCAPTCHA validation failed for public request.");
             throw new RecaptchaValidationException("reCAPTCHA validation failed.");
         }
         LOG.debug("Recaptcha validation successful.");

@@ -193,15 +193,16 @@ describe('Component Tests', () => {
         expect(comp.files[0].name).toBe('file2.png');
       });
 
-      it('should remove existing files from the visible list', () => {
+      it('downloads existing files through the case context', async () => {
         // GIVEN
-        comp.existingFilesInfo = [{ id: '1', urlArchivo: 'http://bucket/file1.pdf', nombre: 'file1.pdf' }];
+        comp.respuesta = { id: 'response-1', pqrs: { id: 'case-1' } } as any;
+        archivoAdjuntoServiceStub.downloadForCase.resolves({ blob: new Blob() });
 
         // WHEN
-        comp.removeExistingFile(0);
+        await comp.downloadAttachedFile('attachment-1', 'file1.pdf');
 
         // THEN
-        expect(comp.existingFilesInfo).toHaveLength(0);
+        expect(archivoAdjuntoServiceStub.downloadForCase.calledOnceWith('case-1', 'attachment-1')).toBe(true);
       });
     });
 

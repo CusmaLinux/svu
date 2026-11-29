@@ -2,6 +2,7 @@ const PublicPqrsDetails = () => import('@/entities/pqrs/api/public-pqrs-details.
 const PublicPqrsNew = () => import('@/entities/pqrs/api/public-pqrs-create.vue');
 const PublicPqrsVerify = () => import('@/entities/pqrs/api/public-pqrs-verify.vue');
 const ConsultRequirement = () => import('@/pages/consult-requirement/consult-requirement.vue');
+const PublicPqrsRecover = () => import('@/pages/public-pqrs-recover/public-pqrs-recover.vue');
 
 export default [
   {
@@ -15,12 +16,21 @@ export default [
     component: PublicPqrsDetails,
     props: true,
   },
+  {
+    path: '/public/pqrs/track',
+    name: 'PublicPqrsTrackFromLink',
+    component: PublicPqrsDetails,
+  },
+  {
+    path: '/public/pqrs/recover',
+    name: 'PublicPqrsRecover',
+    component: PublicPqrsRecover,
+  },
 
   {
     path: '/public/pqrs/verify',
     name: 'PublicPqrsVerify',
     component: PublicPqrsVerify,
-    props: (route: { query: { accessToken: string } }) => ({ accessToken: route.query.accessToken }),
   },
 
   {

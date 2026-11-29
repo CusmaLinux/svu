@@ -35,6 +35,10 @@ import co.edu.itp.svu.service.mapper.api.PublicResponseMapper;
 import co.edu.itp.svu.service.notification.PqrsNotificationService;
 import co.edu.itp.svu.service.notification.PqrsNotificationService.PqrsNotificationType;
 import co.edu.itp.svu.service.storage.AttachmentOperationCoordinator;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -52,6 +56,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -103,6 +112,7 @@ public class PqrsService {
     private final SatisfactionSurveyRepository satisfactionSurveyRepository;
 
     private final SatisfactionSurveyMapper satisfactionSurveyMapper;
+    private final MongoTemplate mongo;
 
     public PqrsService(
         PqrsRepository pqrsRepository,
@@ -125,7 +135,8 @@ public class PqrsService {
         GeminiService geminiService,
         FileExtractorService fileExtractorService,
         SatisfactionSurveyRepository satisfactionSurveyRepository,
-        SatisfactionSurveyMapper satisfactionSurveyMapper
+        SatisfactionSurveyMapper satisfactionSurveyMapper,
+        MongoTemplate mongo
     ) {
         this.pqrsRepository = pqrsRepository;
         this.pqrsMapper = pqrsMapper;
@@ -147,6 +158,7 @@ public class PqrsService {
         this.fileExtractorService = fileExtractorService;
         this.satisfactionSurveyRepository = satisfactionSurveyRepository;
         this.satisfactionSurveyMapper = satisfactionSurveyMapper;
+        this.mongo = mongo;
     }
 
     public void saveSatisfactionSurvey(String accessToken, CreateSatisfactionSurveyDTO createSurveyDTO) {
@@ -348,14 +360,18 @@ public class PqrsService {
 
     private PublicPqrsDTO hideManagedKeys(PublicPqrsDTO dto) {
         if (dto == null) return null;
-        hideManagedKeys(dto.get_transientAttachments());
+        hidePublicAttachmentLocations(dto.get_transientAttachments());
         if (dto.get_transientResponses() != null) dto.get_transientResponses().forEach(this::hideManagedKeys);
         return dto;
     }
 
     private PublicResponseDTO hideManagedKeys(PublicResponseDTO dto) {
-        if (dto != null) hideManagedKeys(dto.get_transientAttachments());
+        if (dto != null) hidePublicAttachmentLocations(dto.get_transientAttachments());
         return dto;
+    }
+
+    private void hidePublicAttachmentLocations(Set<ArchivoAdjuntoDTO> attachments) {
+        if (attachments != null) attachments.stream().filter(Objects::nonNull).forEach(attachment -> attachment.setUrlArchivo(null));
     }
 
     private void hideManagedKeys(Set<ArchivoAdjuntoDTO> attachments) {
@@ -587,7 +603,10 @@ public class PqrsService {
             }
             pqrs.set_transientResponses(populatedResponses);
 
-            return hideManagedKeys(publicPqrsMapper.toDto(pqrs));
+            PublicPqrsDTO dto = hideManagedKeys(publicPqrsMapper.toDto(pqrs));
+            dto.setAccessToken(null);
+            dto.setRequesterEmail(null);
+            return dto;
         });
     }
 
@@ -641,20 +660,76 @@ public class PqrsService {
         }
     }
 
-    /**
-     * Finds the accessToken for a given fileNumber.
-     *
-     * @param fileNumber the file number to search for.
-     * @return an Optional containing the accessToken string if the file is found,
-     *         otherwise empty.
-     */
-    @Transactional(readOnly = true)
-    public Optional<String> findAccessTokenByFileNumber(String fileNumber) {
-        LOG.debug("Request to find accessToken for file number: {}", fileNumber);
+    public void requestCitizenAccessRecovery(String fileNumber) {
+        pqrsRepository
+            .findByFileNumber(fileNumber)
+            .filter(pqrs -> pqrs.getRequesterEmail() != null && !pqrs.getRequesterEmail().isBlank())
+            .ifPresent(pqrs -> {
+                String challenge = UUID.randomUUID().toString() + UUID.randomUUID();
+                Instant now = Instant.now();
+                Query query = Query.query(
+                    new Criteria()
+                        .andOperator(
+                            Criteria.where("_id").is(pqrs.getId()),
+                            Criteria.where("requester_email").is(pqrs.getRequesterEmail()),
+                            new Criteria()
+                                .orOperator(
+                                    Criteria.where("access_recovery_requested_at").lt(now.minus(Duration.ofMinutes(1))),
+                                    Criteria.where("access_recovery_requested_at").exists(false)
+                                )
+                        )
+                );
+                Update update = new Update()
+                    .set("access_recovery_hash", sha256(challenge))
+                    .set("access_recovery_expires_at", now.plus(Duration.ofMinutes(15)))
+                    .set("access_recovery_requested_at", now);
+                if (mongo.updateFirst(query, update, Pqrs.class).getModifiedCount() == 1) {
+                    mailService.sendCitizenAccessRecovery(pqrs.getRequesterEmail(), challenge);
+                }
+            });
+    }
 
-        Optional<Pqrs> pqrsOptional = pqrsRepository.findByFileNumber(fileNumber);
+    public Optional<String> completeCitizenAccessRecovery(String challenge) {
+        Instant now = Instant.now();
+        String newAccessToken = UUID.randomUUID().toString();
+        Query query = Query.query(Criteria.where("access_recovery_hash").is(sha256(challenge)).and("access_recovery_expires_at").gt(now));
+        Update update = new Update().set("access_token", newAccessToken).unset("access_recovery_hash").unset("access_recovery_expires_at");
+        update.push("citizen_access_audit").slice(-50).each(accessAudit("EMAIL_RECOVERY", "SUCCESS", "ANONYMOUS"));
+        Pqrs recovered = mongo.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Pqrs.class);
+        return recovered == null ? Optional.empty() : Optional.of(recovered.getAccessToken());
+    }
 
-        return pqrsOptional.map(Pqrs::getAccessToken);
+    public String assistedCitizenAccessRecovery(String caseId, boolean institutionallyVerified) {
+        if (!SecurityUtils.hasCurrentUserAnyOfAuthorities(AuthoritiesConstants.ADMIN, AuthoritiesConstants.FRONT_DESK_CS)) {
+            throw new org.springframework.security.access.AccessDeniedException("Assisted recovery is not authorized");
+        }
+        if (!institutionallyVerified) throw new org.springframework.security.access.AccessDeniedException(
+            "Institutional verification is required"
+        );
+        Pqrs pqrs = pqrsRepository.findById(caseId).orElseThrow(() -> new ResourceNotFoundException("error.pqrs.notFound"));
+        String replacement = UUID.randomUUID().toString();
+        Query query = Query.query(Criteria.where("_id").is(caseId).and("access_token").is(pqrs.getAccessToken()));
+        Update update = new Update().set("access_token", replacement).unset("access_recovery_hash").unset("access_recovery_expires_at");
+        Map<String, Object> audit = new java.util.HashMap<>(
+            accessAudit("ASSISTED_RECOVERY", "SUCCESS", SecurityUtils.getCurrentUserLogin().orElse("unknown"))
+        );
+        audit.put("institutionalVerificationCompleted", true);
+        update.push("citizen_access_audit").slice(-50).each(audit);
+        Pqrs updated = mongo.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Pqrs.class);
+        if (updated == null) throw new org.springframework.security.access.AccessDeniedException("Case changed; retry assisted recovery");
+        return replacement;
+    }
+
+    private Map<String, Object> accessAudit(String operation, String result, String actor) {
+        return Map.of("operation", operation, "result", result, "actor", actor, "occurredAt", Instant.now());
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     /**
