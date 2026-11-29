@@ -208,7 +208,6 @@ public class PqrsService {
      * @return the persisted entity.
      */
     public Optional<PqrsDTO> partialUpdate(PqrsDTO pqrsDTO) {
-        LOG.debug("Request to partially update Pqrs : {}", pqrsDTO);
         return pqrsRepository
             .findById(pqrsDTO.getId())
             .map(existingPqrs -> {
@@ -258,8 +257,6 @@ public class PqrsService {
 
     @Transactional(readOnly = true)
     public Page<PqrsDTO> search(String criteria, Pageable pageable) {
-        LOG.debug("Request to search for a page of Pqrs for query {}", criteria);
-
         Optional<String> officeId = authorization.requireOperationalOffice();
 
         return pqrsRepository.search(criteria, officeId, pageable).map(this::toPqrsDto);
@@ -272,7 +269,6 @@ public class PqrsService {
      * @return the entity.
      */
     public Optional<PqrsDTO> findOne(String id) {
-        LOG.debug("Request to get Pqrs : {}", id);
         return pqrsRepository
             .findById(id)
             .map(pqrs -> {
@@ -288,7 +284,6 @@ public class PqrsService {
      */
     public void delete(String id) {
         authorization.requireAdministrativeCaseAccess();
-        LOG.debug("Request to delete Pqrs : {}", id);
         pqrsRepository.deleteById(id);
     }
 
@@ -388,7 +383,6 @@ public class PqrsService {
         if (pqrsDTO.getArchivosAdjuntosDTO() != null && !pqrsDTO.getArchivosAdjuntosDTO().isEmpty()) {
             throw new org.springframework.security.access.AccessDeniedException("Attachments must be sent with the secure operation");
         }
-        LOG.debug("Request to create a Pqrs: {}", pqrsDTO);
         Pqrs pqrs = pqrsMapper.toEntity(pqrsDTO);
         pqrs.setEstado(PqrsStatus.PENDING.getDisplayName());
 
@@ -414,7 +408,6 @@ public class PqrsService {
 
     public PqrsDTO update(PqrsDTO pqrsDTO) {
         Pqrs pqrs = pqrsMapper.toEntity(pqrsDTO);
-        LOG.info("pqrs --------------------------------- {}", pqrs.toString());
         Pqrs oldPqrs = pqrsRepository.findById(pqrs.getId()).orElse(null);
 
         if (oldPqrs == null) {
@@ -476,43 +469,6 @@ public class PqrsService {
         if (submitted.stream().anyMatch(file -> file == null || !existingIds.contains(file.getId()))) {
             throw new org.springframework.security.access.AccessDeniedException("Attachment associations require the operation flow");
         }
-    }
-
-    public PublicPqrsDTO createPublicPqrs(PublicPqrsDTO publicPqrsDTO) {
-        rejectAttachmentIdentifiers(publicPqrsDTO.get_transientAttachments());
-        Pqrs pqrs = publicPqrsMapper.toEntity(publicPqrsDTO);
-
-        Instant globalCurrentDate = Instant.now();
-
-        pqrs.setEstado(PqrsStatus.PENDING.getDisplayName());
-        pqrs.setDaysToReply(15);
-        pqrs.setAccessToken(UUID.randomUUID().toString());
-        pqrs.setFechaCreacion(globalCurrentDate);
-        pqrs.setFileNumber(generateFileNumber());
-
-        Instant deadline = deadlineCalculationService.calculateDeadline(pqrs.getFechaCreacion(), pqrs.getDaysToReply());
-        pqrs.setFechaLimiteRespuesta(deadline);
-
-        Oficina office = oficinaRepository.findByNombre("Ventanilla Unica");
-        pqrs.setOficinaResponder(office);
-
-        Pqrs savedPqrs = pqrsRepository.save(pqrs);
-
-        savedPqrs.set_transientAttachments(new HashSet<>());
-
-        if (pqrs != null) {
-            pqrsNotificationService.sendPqrsNotification(
-                pqrs,
-                PqrsNotificationService.PqrsNotificationType.PQRS_CREATED,
-                AuthoritiesConstants.FRONT_DESK_CS
-            );
-        }
-
-        if (pqrs.getRequesterEmail() != null) {
-            mailService.sendAccessToken(savedPqrs);
-        }
-
-        return hideManagedKeys(publicPqrsMapper.toDto(savedPqrs));
     }
 
     public PublicPqrsDTO createPublicPqrs(PublicPqrsDTO input, List<MultipartFile> files, String requestKey) {
@@ -660,10 +616,23 @@ public class PqrsService {
         }
     }
 
-    public void requestCitizenAccessRecovery(String fileNumber) {
+    public void requestCitizenAccessRecovery(String fileNumber, String suppliedEmail) {
+        if (
+            fileNumber == null ||
+            fileNumber.isBlank() ||
+            fileNumber.length() > 32 ||
+            suppliedEmail == null ||
+            suppliedEmail.isBlank() ||
+            suppliedEmail.length() > 254
+        ) return;
         pqrsRepository
             .findByFileNumber(fileNumber)
-            .filter(pqrs -> pqrs.getRequesterEmail() != null && !pqrs.getRequesterEmail().isBlank())
+            .filter(
+                pqrs ->
+                    pqrs.getRequesterEmail() != null &&
+                    !pqrs.getRequesterEmail().isBlank() &&
+                    pqrs.getRequesterEmail().trim().equalsIgnoreCase(suppliedEmail.trim())
+            )
             .ifPresent(pqrs -> {
                 String challenge = UUID.randomUUID().toString() + UUID.randomUUID();
                 Instant now = Instant.now();
@@ -742,7 +711,6 @@ public class PqrsService {
     @Transactional
     public Optional<PqrsDTO> updatePqrsOffice(String pqrsId, String officeName) {
         authorization.requireAdministrativeCaseAccess();
-        LOG.debug("Request to update office for Pqrs ID: {} to office: {}", pqrsId, officeName);
 
         return pqrsRepository
             .findById(pqrsId)
@@ -755,7 +723,6 @@ public class PqrsService {
                 Oficina oldOffice = pqrs.getOficinaResponder();
 
                 if (oldOffice != null && Objects.equals(oldOffice.getId(), newOffice.getId())) {
-                    LOG.debug("Pqrs {} is already assigned to office {}. No update needed.", pqrsId, officeName);
                     return pqrs;
                 }
 
@@ -771,9 +738,7 @@ public class PqrsService {
                     User responsible = newOffice.getResponsable();
                     if (responsible != null) {
                         pqrsNotificationService.sendPqrsNotification(updatedPqrs, PqrsNotificationType.PQRS_ASSIGNED, responsible);
-                    } else {
-                        LOG.warn("No responsible user found for office '{}' to send notification.", officeName);
-                    }
+                    } else {}
                 }
                 return updatedPqrs;
             })

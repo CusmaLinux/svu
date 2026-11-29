@@ -43,7 +43,7 @@ const {
 } = useStatisticsPreview();
 
 const reading = ref(false);
-const savedReports = ref<InstanceType<typeof SavedReports>>();
+const savedReports = ref<{ reload: () => Promise<void> }>();
 const showSavedReports = ref(false);
 const saving = ref(false);
 const saveError = ref('');
@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
           </template>
         </statistics-report>
       </template>
-      <saved-reports v-if="showSavedReports" ref="savedReports" class="mt-4" />
+      <SavedReports v-if="showSavedReports" ref="savedReports" class="mt-4" />
     </template>
     <dialog
       ref="discardDialog"

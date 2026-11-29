@@ -12,7 +12,7 @@
               <b-form @submit.prevent="consult">
                 <b-alert show variant="info" class="d-flex align-items-center mb-4">
                   <font-awesome-icon icon="circle-info" class="fa-2x mr-3" />
-                  <div>Ingrese el número de radicado para verificar el estado actual de su solicitud.</div>
+                  <div>Ingrese el número de radicado y el correo asociado para solicitar instrucciones de recuperación.</div>
                 </b-alert>
 
                 <b-form-group label-for="numero_radicado" label-class="font-weight-bold">
@@ -34,6 +34,22 @@
                   </b-input-group>
 
                   <b-form-invalid-feedback :state="!v$.fileNumber.$error" v-for="error of v$.fileNumber.$errors" :key="error.$uid">
+                    {{ error.$message }}
+                  </b-form-invalid-feedback>
+                </b-form-group>
+
+                <b-form-group label-for="correo_recuperacion" label-class="font-weight-bold">
+                  <template #label>Correo electrónico asociado <span class="text-danger">*</span></template>
+                  <b-form-input
+                    id="correo_recuperacion"
+                    v-model.trim="v$.requesterEmail.$model"
+                    type="email"
+                    maxlength="254"
+                    autocomplete="email"
+                    :state="v$.requesterEmail.$dirty ? !v$.requesterEmail.$error : null"
+                    required
+                  />
+                  <b-form-invalid-feedback :state="!v$.requesterEmail.$error" v-for="error of v$.requesterEmail.$errors" :key="error.$uid">
                     {{ error.$message }}
                   </b-form-invalid-feedback>
                 </b-form-group>

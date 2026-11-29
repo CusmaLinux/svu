@@ -88,7 +88,6 @@ public class PqrsResource {
         @PathVariable(value = "id", required = false) final String id,
         @NotNull @RequestBody PqrsDTO pqrsDTO
     ) throws URISyntaxException {
-        LOG.debug("REST request to partial update Pqrs partially : {}, {}", id, pqrsDTO);
         if (pqrsDTO.getId() == null) {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
@@ -134,7 +133,6 @@ public class PqrsResource {
         @RequestParam(required = false, defaultValue = "") String query,
         @ParameterObject Pageable pageable
     ) {
-        LOG.debug("REST request to search for a page of Pqrs with query: {}", query);
         Page<PqrsDTO> page = pqrsService.search(query, pageable);
         HttpHeaders headers = PaginationUtil.generatePaginationHttpHeaders(ServletUriComponentsBuilder.fromCurrentRequest(), page);
         return ResponseEntity.ok().headers(headers).body(page.getContent());
@@ -149,7 +147,6 @@ public class PqrsResource {
      */
     @GetMapping("/pqrs/{id}")
     public ResponseEntity<PqrsDTO> getPqrs(@PathVariable("id") String id) {
-        LOG.debug("REST request to get Pqrs : {}", id);
         Optional<PqrsDTO> pqrsDTO = pqrsService.findPqrsById(id);
         return ResponseUtil.wrapOrNotFound(pqrsDTO);
     }
@@ -162,7 +159,6 @@ public class PqrsResource {
      */
     @DeleteMapping("/pqrs/{id}")
     public ResponseEntity<Void> deletePqrs(@PathVariable("id") String id) {
-        LOG.debug("REST request to delete Pqrs : {}", id);
         pqrsService.delete(id);
         return ResponseEntity.noContent().headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id)).build();
     }
@@ -178,7 +174,6 @@ public class PqrsResource {
      */
     @PostMapping("/pqrs")
     public ResponseEntity<PqrsDTO> createPqrs(@Valid @RequestBody PqrsDTO pqrsDTO) throws IOException, URISyntaxException {
-        LOG.debug("REST request to save Pqrs: {}", pqrsDTO);
         if (pqrsDTO.getId() != null) {
             throw new BadRequestAlertException("A new pqrs cannot already have an ID", ENTITY_NAME, "idexists");
         }
@@ -202,31 +197,9 @@ public class PqrsResource {
      */
     @PutMapping("/pqrs/{id}")
     public ResponseEntity<PqrsDTO> updatePqrs(@PathVariable String id, @Valid @RequestBody PqrsDTO pqrsDTO) {
-        LOG.debug("REST request to update Pqrs: {}", pqrsDTO);
         pqrsDTO.setId(id);
         PqrsDTO result = pqrsService.update(pqrsDTO);
         return ResponseEntity.ok(result);
-    }
-
-    /**
-     * {@code POST  /public/pqrs} : Create a new public pqrs.
-     *
-     * @param publicPqrsDTO the publicPqrsDTO to create.
-     * @return the {@link ResponseEntity} with status {@code 201 (Created)} and with
-     *         body the new publicPqrsDTO,
-     *         or with status {@code 400 (Bad Request)} if the publicPqrsDTO is not
-     *         valid.
-     * @throws URISyntaxException if the Location URI syntax is incorrect.
-     */
-    @PostMapping("/public/pqrs")
-    @ValidateRecaptcha
-    public ResponseEntity<PublicPqrsDTO> createPublicPqrs(@Valid @RequestBody PublicPqrsDTO publicPqrsDTO) throws URISyntaxException {
-        if (publicPqrsDTO.getAccessToken() != null) {
-            throw new BadRequestAlertException("A new public pqrs cannot already have an ID", "pqrs", "idexists");
-        }
-        PublicPqrsDTO result = pqrsService.createPublicPqrs(publicPqrsDTO);
-
-        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(org.springframework.http.CacheControl.noStore()).body(result);
     }
 
     @PostMapping(value = "/public/pqrs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -245,15 +218,14 @@ public class PqrsResource {
     }
 
     /**
-     * {@code GET /public/pqrs/{access_token}} : get the public pqrs by access
-     * token.
+     * {@code GET /public/pqrs/access} : get the public pqrs using a private header token.
      *
      * @param access_token the access token of the publicPqrsDTO to retrieve.
      * @return the {@link ResponseEntity} with status {@code 200 (OK)} and with body
      *         the publicPqrsDTO, or with status {@code 404 (Not Found)}.
      */
-    @GetMapping("/public/pqrs/{access_token}")
-    public ResponseEntity<PublicPqrsDTO> getPublicPqrsByAccessToken(@PathVariable("access_token") String access_token) {
+    @GetMapping("/public/pqrs/access")
+    public ResponseEntity<PublicPqrsDTO> getPublicPqrsByAccessToken(@RequestHeader("X-Citizen-Access-Token") String access_token) {
         Optional<PublicPqrsDTO> publicPqrsDTO = pqrsService.findPublicPqrsByAccessToken(access_token);
         return publicPqrsDTO
             .map(dto -> ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(dto))
@@ -261,8 +233,7 @@ public class PqrsResource {
     }
 
     /**
-     * {@code POST /public/pqrs/{access_token}/responses} : Submit a new response to
-     * a public pqrs.
+     * {@code POST /public/pqrs/responses} : Submit a new response using a private header token.
      *
      * @param access_token      the access token of the Pqrs to respond to.
      * @param publicResponseDTO the publicResponseDTO to create.
@@ -271,10 +242,10 @@ public class PqrsResource {
      *         body the new publicResponseDTO.
      * @throws URISyntaxException if the Location URI syntax is incorrect.
      */
-    @PostMapping(value = "/public/pqrs/{access_token}/responses", consumes = { MediaType.MULTIPART_FORM_DATA_VALUE })
+    @PostMapping(value = "/public/pqrs/responses", consumes = { MediaType.MULTIPART_FORM_DATA_VALUE })
     @ValidateRecaptcha
     public ResponseEntity<PublicResponseDTO> submitPublicResponse(
-        @PathVariable("access_token") String access_token,
+        @RequestHeader("X-Citizen-Access-Token") String access_token,
         @RequestPart(value = "response") @Parameter(
             schema = @Schema(type = "string", format = "binary")
         ) PublicResponseDTO publicResponseDTO,
@@ -288,6 +259,7 @@ public class PqrsResource {
         PublicResponseDTO result = pqrsService.addPublicResponseToPqrs(access_token, publicResponseDTO, files, requestKey);
 
         return ResponseEntity.status(HttpStatus.CREATED)
+            .cacheControl(org.springframework.http.CacheControl.noStore())
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, true, "pqrs", result.getId()))
             .body(result);
     }
@@ -315,9 +287,9 @@ public class PqrsResource {
             .body(new InputStreamResource(download.stream()));
     }
 
-    @GetMapping("/public/pqrs/{access_token}/attachments/{attachmentId}")
+    @GetMapping("/public/pqrs/attachments/{attachmentId}")
     public ResponseEntity<InputStreamResource> downloadPublicCaseAttachment(
-        @PathVariable String access_token,
+        @RequestHeader("X-Citizen-Access-Token") String access_token,
         @PathVariable String attachmentId
     ) throws IOException {
         requireSecureAttachmentWritersEnabled();
@@ -351,8 +323,8 @@ public class PqrsResource {
     @PostMapping(value = "/public/pqrs/access-recovery", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ValidateRecaptcha
     public ResponseEntity<Void> requestCitizenAccessRecovery(@RequestBody AccessRecoveryRequest request) {
-        if (request.fileNumber() != null && request.fileNumber().length() <= 32) {
-            pqrsService.requestCitizenAccessRecovery(request.fileNumber());
+        if (request != null) {
+            pqrsService.requestCitizenAccessRecovery(request.fileNumber(), request.email());
         }
         return ResponseEntity.accepted().cacheControl(org.springframework.http.CacheControl.noStore()).build();
     }
@@ -379,7 +351,7 @@ public class PqrsResource {
             .body(new AccessRecoveryResult(pqrsService.assistedCitizenAccessRecovery(id, request.institutionalVerificationCompleted())));
     }
 
-    public record AccessRecoveryRequest(String fileNumber) {}
+    public record AccessRecoveryRequest(String fileNumber, String email) {}
 
     public record AccessRecoveryCompletion(String challenge) {}
 
@@ -388,7 +360,7 @@ public class PqrsResource {
     public record AccessRecoveryResult(String accessToken) {}
 
     /**
-     * {@code POST  /public/pqrs/{accessToken}/survey} : Submits a satisfaction survey for a given PQRS.
+     * {@code POST /public/pqrs/survey} : Submits a satisfaction survey using a private header token.
      *
      * @param accessToken the public access token of the PQRS.
      * @param surveyDTO the survey data to submit.
@@ -396,13 +368,16 @@ public class PqrsResource {
      * or with status {@code 404 (Not Found)} if the PQRS doesn't exist,
      * or with status {@code 409 (Conflict)} if a survey already exists or the PQRS is not resolved.
      */
-    @PostMapping("/public/pqrs/{accessToken}/survey")
+    @PostMapping("/public/pqrs/survey")
     public ResponseEntity<Void> submitSatisfactionSurvey(
-        @PathVariable String accessToken,
+        @RequestHeader("X-Citizen-Access-Token") String accessToken,
         @Valid @RequestBody CreateSatisfactionSurveyDTO surveyDTO
     ) {
         pqrsService.saveSatisfactionSurvey(accessToken, surveyDTO);
-        return ResponseEntity.status(HttpStatus.CREATED).headers(HeaderUtil.createAlert(applicationName, "survey.submitted", "")).build();
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .headers(HeaderUtil.createAlert(applicationName, "survey.submitted", ""))
+            .build();
     }
 
     /**
@@ -413,7 +388,6 @@ public class PqrsResource {
      */
     @GetMapping("/pqrs/{id}/suggest-office")
     public ResponseEntity<String> suggestOffice(@PathVariable("id") String id) {
-        LOG.debug("REST request to get suggested office for Pqrs : {}", id);
         String suggestedOffice = pqrsService.suggestOffice(id);
         return ResponseEntity.ok(suggestedOffice);
     }
@@ -428,7 +402,6 @@ public class PqrsResource {
      */
     @PutMapping("/pqrs/{id}/office")
     public ResponseEntity<PqrsDTO> updatePqrsOffice(@PathVariable("id") String id, @RequestParam("officeName") String officeName) {
-        LOG.debug("REST request to update office for Pqrs : {} with office {}", id, officeName);
         Optional<PqrsDTO> updatedPqrsDTO = pqrsService.updatePqrsOffice(id, officeName);
         return ResponseUtil.wrapOrNotFound(updatedPqrsDTO, HeaderUtil.createEntityUpdateAlert(applicationName, true, ENTITY_NAME, id));
     }

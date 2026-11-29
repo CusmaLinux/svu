@@ -37,7 +37,6 @@ public class InformePqrsService {
      * @return the persisted entity.
      */
     public InformePqrsDTO save(InformePqrsDTO informePqrsDTO) {
-        LOG.debug("Request to save InformePqrs : {}", informePqrsDTO);
         InformePqrs informPqrs = informePqrsMapper.toEntity(informePqrsDTO);
 
         String oficinaId = (informPqrs.getOficina() != null) ? informPqrs.getOficina().getId() : null;
@@ -61,7 +60,6 @@ public class InformePqrsService {
      * @return the persisted entity.
      */
     public InformePqrsDTO update(InformePqrsDTO informePqrsDTO) {
-        LOG.debug("Request to update InformePqrs : {}", informePqrsDTO);
         InformePqrs informPqrs = informePqrsMapper.toEntity(informePqrsDTO);
         informPqrs = informePqrsRepository.save(informPqrs);
         return informePqrsMapper.toDto(informPqrs);
@@ -74,8 +72,6 @@ public class InformePqrsService {
      * @return the persisted entity.
      */
     public Optional<InformePqrsDTO> partialUpdate(InformePqrsDTO informePqrsDTO) {
-        LOG.debug("Request to partially update InformePqrs : {}", informePqrsDTO);
-
         return informePqrsRepository
             .findById(informePqrsDTO.getId())
             .map(existingInformePqrs -> {

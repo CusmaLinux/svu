@@ -22,8 +22,13 @@ export default class PqrsService {
     });
   }
 
-  public requestAccessRecovery(fileNumber: string, headers?: any): Promise<void> {
-    return axios.post(`${publicApiUrl}/access-recovery`, { fileNumber }, { headers });
+  public requestAccessRecovery(fileNumber: string, email: string, headers?: any): Promise<void> {
+    return axios.post(`${publicApiUrl}/access-recovery`, { fileNumber, email }, { headers });
+  }
+
+  public async assistedAccessRecovery(id: string): Promise<{ accessToken: string }> {
+    const response = await axios.post(`${baseApiUrl}/${id}/access-recovery/assisted`, { institutionalVerificationCompleted: true });
+    return response.data;
   }
 
   public async completeAccessRecovery(challenge: string): Promise<{ accessToken: string | null }> {
@@ -34,7 +39,7 @@ export default class PqrsService {
   public findPublicByAccessToken(accessToken: string): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
       axios
-        .get(`${publicApiUrl}/${accessToken}`)
+        .get(`${publicApiUrl}/access`, { headers: { 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })
@@ -47,7 +52,7 @@ export default class PqrsService {
   public submitPublicResponse(accessToken: string, formData: FormData, headers?: any): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
       axios
-        .post(`${publicApiUrl}/${accessToken}/responses`, formData, { headers })
+        .post(`${publicApiUrl}/responses`, formData, { headers: { ...headers, 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })
@@ -182,7 +187,7 @@ export default class PqrsService {
   public submitSatisfactionSurvey(accessToken: string, survey: any): Promise<any> {
     return new Promise<any>((resolve, reject) => {
       axios
-        .post(`${publicApiUrl}/${accessToken}/survey`, survey)
+        .post(`${publicApiUrl}/survey`, survey, { headers: { 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })

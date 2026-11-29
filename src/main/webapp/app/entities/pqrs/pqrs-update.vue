@@ -113,7 +113,7 @@
                 <transition-group name="list" tag="div" class="mt-3">
                   <!-- Existing Files (from edit mode) -->
                   <b-list-group-item
-                    v-for="(file, index) in existingFilesInfo"
+                    v-for="file in existingFilesInfo"
                     :key="file.id"
                     class="d-flex justify-content-between align-items-center"
                   >

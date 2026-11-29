@@ -126,10 +126,10 @@ export default class ArchivoAdjuntoService {
   }
 
   public async downloadForCitizen(accessToken: string, attachmentId: string): Promise<{ blob: Blob }> {
-    const response: AxiosResponse<Blob> = await axios.get(
-      `api/public/pqrs/${encodeURIComponent(accessToken)}/attachments/${encodeURIComponent(attachmentId)}`,
-      { responseType: 'blob' },
-    );
+    const response: AxiosResponse<Blob> = await axios.get(`api/public/pqrs/attachments/${encodeURIComponent(attachmentId)}`, {
+      responseType: 'blob',
+      headers: { 'X-Citizen-Access-Token': accessToken },
+    });
     return { blob: response.data };
   }
 

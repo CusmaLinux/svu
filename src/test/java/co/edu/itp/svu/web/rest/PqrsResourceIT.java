@@ -8,21 +8,32 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import co.edu.itp.svu.IntegrationTest;
+import co.edu.itp.svu.config.ApplicationProperties;
+import co.edu.itp.svu.domain.ArchivoAdjunto;
 import co.edu.itp.svu.domain.Pqrs;
 import co.edu.itp.svu.domain.enumeration.PqrsType;
+import co.edu.itp.svu.repository.ArchivoAdjuntoRepository;
 import co.edu.itp.svu.repository.PqrsRepository;
 import co.edu.itp.svu.service.dto.PqrsDTO;
 import co.edu.itp.svu.service.mapper.PqrsMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -62,11 +73,22 @@ class PqrsResourceIT {
     private PqrsMapper pqrsMapper;
 
     @Autowired
+    private MongoTemplate mongo;
+
+    @Autowired
+    private ArchivoAdjuntoRepository archivoAdjuntoRepository;
+
+    @Autowired
+    private ApplicationProperties applicationProperties;
+
+    @Autowired
     private MockMvc restPqrsMockMvc;
 
     private Pqrs pqrs;
 
     private Pqrs insertedPqrs;
+
+    private final List<Pqrs> publicMultipartCases = new ArrayList<>();
 
     /**
      * Create an entity for this test.
@@ -105,11 +127,102 @@ class PqrsResourceIT {
     }
 
     @AfterEach
-    public void cleanup() {
+    public void cleanup() throws Exception {
+        for (Pqrs publicCase : publicMultipartCases) {
+            for (ArchivoAdjunto file : archivoAdjuntoRepository.findByPqrsAttachment_Id(publicCase.getId())) {
+                if (file.getUrlArchivo() != null) Files.deleteIfExists(
+                    Path.of(applicationProperties.getFile().getUploadDir()).resolve(file.getUrlArchivo())
+                );
+                archivoAdjuntoRepository.deleteById(file.getId());
+            }
+            mongo.getCollection("attachment_operation").deleteMany(new org.bson.Document("case_id", new ObjectId(publicCase.getId())));
+            pqrsRepository.deleteById(publicCase.getId());
+        }
+        publicMultipartCases.clear();
         if (insertedPqrs != null) {
             pqrsRepository.delete(insertedPqrs);
             insertedPqrs = null;
         }
+    }
+
+    @Test
+    void publicMultipartFilingPublishesAndDownloadsItsSyntheticAttachmentContextually() throws Exception {
+        byte[] fileContents = "SVU synthetic multipart proof".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        MockMultipartFile pqrsPart = new MockMultipartFile(
+            "pqrs",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            om.writeValueAsBytes(Map.of("type", "REQUEST", "titulo", "Synthetic multipart case", "descripcion", "Integration fixture"))
+        );
+        MockMultipartFile filePart = new MockMultipartFile("files", "synthetic-proof.txt", "text/plain", fileContents);
+        var result = restPqrsMockMvc
+            .perform(multipart("/api/public/pqrs").file(pqrsPart).file(filePart).header("Idempotency-Key", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated())
+            .andExpect(header().doesNotExist("Location"))
+            .andReturn();
+        var body = om.readTree(result.getResponse().getContentAsByteArray());
+        String fileNumber = body.path("fileNumber").asText();
+        String citizenToken = body.path("accessToken").asText();
+        Pqrs publicMultipartPqrs = pqrsRepository.findByFileNumber(fileNumber).orElseThrow();
+        publicMultipartCases.add(publicMultipartPqrs);
+        var detail = restPqrsMockMvc
+            .perform(get("/api/public/pqrs/access").header("X-Citizen-Access-Token", citizenToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.requesterEmail").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$._transientAttachments[0].urlArchivo").value(org.hamcrest.Matchers.nullValue()))
+            .andReturn();
+        String attachmentId = om
+            .readTree(detail.getResponse().getContentAsByteArray())
+            .path("_transientAttachments")
+            .get(0)
+            .path("id")
+            .asText();
+
+        restPqrsMockMvc
+            .perform(get("/api/public/pqrs/attachments/{attachmentId}", attachmentId).header("X-Citizen-Access-Token", citizenToken))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+            .andExpect(content().bytes(fileContents));
+        restPqrsMockMvc
+            .perform(
+                get("/api/public/pqrs/attachments/{attachmentId}", attachmentId).header(
+                    "X-Citizen-Access-Token",
+                    UUID.randomUUID().toString()
+                )
+            )
+            .andExpect(status().isForbidden());
+
+        byte[] historicalBytes = "synthetic historical attachment".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String historicalKey = "historical-" + UUID.randomUUID() + ".txt";
+        Path uploadRoot = Path.of(applicationProperties.getFile().getUploadDir());
+        Files.createDirectories(uploadRoot);
+        Files.write(uploadRoot.resolve(historicalKey), historicalBytes);
+        ArchivoAdjunto historical = mongo.save(
+            new ArchivoAdjunto().nombre("historical-synthetic.txt").tipo("text/plain").urlArchivo(historicalKey).fechaSubida(Instant.now())
+        );
+        historical.setPqrsAttachment(publicMultipartPqrs);
+        mongo.save(historical);
+        restPqrsMockMvc
+            .perform(get("/api/public/pqrs/attachments/{attachmentId}", historical.getId()).header("X-Citizen-Access-Token", citizenToken))
+            .andExpect(status().isOk())
+            .andExpect(content().bytes(historicalBytes));
+        restPqrsMockMvc.perform(get("/api/public/pqrs/{token}", citizenToken)).andExpect(status().isNotFound());
+
+        MockMultipartFile noAttachmentCasePart = new MockMultipartFile(
+            "pqrs",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            om.writeValueAsBytes(Map.of("type", "REQUEST", "titulo", "Synthetic case without attachment"))
+        );
+        var noAttachment = restPqrsMockMvc
+            .perform(multipart("/api/public/pqrs").file(noAttachmentCasePart).header("Idempotency-Key", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated())
+            .andReturn();
+        String noAttachmentFileNumber = om.readTree(noAttachment.getResponse().getContentAsByteArray()).path("fileNumber").asText();
+        Pqrs publicCaseWithoutFiles = pqrsRepository.findByFileNumber(noAttachmentFileNumber).orElseThrow();
+        publicMultipartCases.add(publicCaseWithoutFiles);
+        assertThat(archivoAdjuntoRepository.findByPqrsAttachment_Id(publicCaseWithoutFiles.getId())).isEmpty();
     }
 
     @Test

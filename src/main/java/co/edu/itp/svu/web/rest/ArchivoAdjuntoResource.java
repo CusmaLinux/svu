@@ -68,7 +68,6 @@ public class ArchivoAdjuntoResource {
     @PostMapping("")
     public ResponseEntity<ArchivoAdjuntoDTO> createArchivoAdjunto(@Valid @RequestBody ArchivoAdjuntoDTO archivoAdjuntoDTO)
         throws URISyntaxException {
-        LOG.debug("REST request to save ArchivoAdjunto : {}", archivoAdjuntoDTO);
         if (archivoAdjuntoDTO.getId() != null) {
             throw new BadRequestAlertException("A new archivoAdjunto cannot already have an ID", ENTITY_NAME, "idexists");
         }
@@ -93,7 +92,6 @@ public class ArchivoAdjuntoResource {
         @PathVariable(value = "id", required = false) final String id,
         @Valid @RequestBody ArchivoAdjuntoDTO archivoAdjuntoDTO
     ) throws URISyntaxException {
-        LOG.debug("REST request to update ArchivoAdjunto : {}, {}", id, archivoAdjuntoDTO);
         if (archivoAdjuntoDTO.getId() == null) {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
@@ -127,7 +125,6 @@ public class ArchivoAdjuntoResource {
         @PathVariable(value = "id", required = false) final String id,
         @RequestBody ArchivoAdjuntoDTO archivoAdjuntoDTO
     ) throws URISyntaxException {
-        LOG.debug("REST request to partial update ArchivoAdjunto partially : {}, {}", id, archivoAdjuntoDTO);
         if (archivoAdjuntoDTO.getId() == null) {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
@@ -163,7 +160,6 @@ public class ArchivoAdjuntoResource {
         @RequestParam(required = false, defaultValue = "") String query,
         @ParameterObject Pageable pageable
     ) {
-        LOG.debug("REST request to search for a page of AttachedFile with query: {}", query);
         Page<ArchivoAdjuntoDTO> page = archivoAdjuntoService.search(query, pageable);
         HttpHeaders headers = PaginationUtil.generatePaginationHttpHeaders(ServletUriComponentsBuilder.fromCurrentRequest(), page);
         return ResponseEntity.ok().headers(headers).body(page.getContent());
@@ -177,7 +173,6 @@ public class ArchivoAdjuntoResource {
      */
     @GetMapping("/{id}")
     public ResponseEntity<ArchivoAdjuntoDTO> getArchivoAdjunto(@PathVariable("id") String id) {
-        LOG.debug("REST request to get ArchivoAdjunto : {}", id);
         Optional<ArchivoAdjuntoDTO> archivoAdjuntoDTO = archivoAdjuntoService.findOne(id);
         return ResponseUtil.wrapOrNotFound(archivoAdjuntoDTO);
     }
@@ -190,14 +185,12 @@ public class ArchivoAdjuntoResource {
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteArchivoAdjunto(@PathVariable("id") String id) {
-        LOG.debug("REST request to delete ArchivoAdjunto : {}", id);
         archivoAdjuntoService.delete(id);
         return ResponseEntity.noContent().headers(HeaderUtil.createEntityDeletionAlert(applicationName, true, ENTITY_NAME, id)).build();
     }
 
     @GetMapping("/download/{fileName}")
     public ResponseEntity<Resource> downloadFile(@PathVariable String fileName) throws IOException {
-        LOG.debug("REST request to download the file: {}", fileName);
         File file = archivoAdjuntoService.downloadFile(fileName);
         Path path = file.toPath();
         Resource resource = new UrlResource(path.toUri());
@@ -210,8 +203,6 @@ public class ArchivoAdjuntoResource {
 
     @DeleteMapping("/delete/{fileName}")
     public ResponseEntity<String> deleteFile(@PathVariable String fileName) {
-        LOG.debug("REST request to delete the file: {}", fileName);
-
         try {
             archivoAdjuntoService.deleteFile(fileName);
             return ResponseEntity.ok("File deleted: " + fileName);
@@ -222,8 +213,6 @@ public class ArchivoAdjuntoResource {
 
     @DeleteMapping("/delete-multiple")
     public ResponseEntity<String> deleteMultipleFiles(@RequestBody FileNameListRequest requestBody) {
-        LOG.debug("REST request to delete one or more files. Received: {}", requestBody);
-
         if (requestBody.equals(null) || requestBody.getFileNameList().equals(null) || requestBody.getFileNameList().isEmpty()) {
             LOG.warn("Received empty or null file last for deletion.");
             return ResponseEntity.badRequest().body("File list cannot be empty");

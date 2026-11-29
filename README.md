@@ -42,6 +42,7 @@ To run the application locally, ensure you have the following installed:
      - `JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET`: Your JWT signing key.
      - `GOOGLE_RECAPTCHA_SECRET_KEY`: For bot protection.
      - `GEMINI_API_KEY`: For AI-powered features (OCR analysis, etc).
+     - `SVU_ATTACHMENT_OPERATION_SECRET`: Required when secure attachment writers are enabled (the default). Set a stable secret of at least 32 characters through the deployment secret manager; use the same value across application instances and do not commit it. Startup fails when secure writers are enabled without a valid value. Configure reverse proxies and access logs to omit the `X-Citizen-Access-Token` header.
 
 3. **Install Dependencies:**
 

@@ -17,7 +17,6 @@ const page = ref(0);
 const total = ref(0);
 const size = 10;
 const filters = reactive({ start: '', end: '', scope: '' });
-const sections = [1, 2, 3, 4, 5, 6, 7] as const;
 
 async function reload() {
   loading.value = true;

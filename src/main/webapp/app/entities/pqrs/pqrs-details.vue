@@ -8,6 +8,9 @@
             {{ pqrs?.titulo }}
             <span class="text-muted font-weight-normal">#{{ pqrs?.fileNumber }}</span>
           </h1>
+          <b-button v-if="canAssistedRecovery" variant="outline-primary" @click="requestAssistedRecovery">
+            <font-awesome-icon icon="key" class="mr-1" /> Recuperar acceso ciudadano
+          </b-button>
         </div>
 
         <!-- Main Content -->
@@ -112,6 +115,33 @@
         </span>
       </p>
       <p>Desea asignar esta PQRS a la oficina sugerida?</p>
+    </b-modal>
+    <b-modal
+      v-model="isAssistedRecoveryModalVisible"
+      title="Recuperación asistida de acceso"
+      :ok-title="isAssistedRecoveryBusy ? 'Procesando…' : 'Confirmo verificación institucional'"
+      :ok-disabled="isAssistedRecoveryBusy"
+      :cancel-title="t('entity.action.cancel')"
+      @ok.prevent="confirmAssistedRecovery"
+      centered
+    >
+      <p>
+        Confirme únicamente si verificó la titularidad conforme al procedimiento institucional vigente. SVU no define documentos ni
+        criterios de identidad.
+      </p>
+      <p>Al continuar, el token anterior dejará de funcionar y se generará un enlace nuevo para entregar al titular verificado.</p>
+    </b-modal>
+    <b-modal
+      :visible="!!assistedRecoveryUrl"
+      title="Enlace de acceso renovado"
+      :ok-title="t('entity.action.close')"
+      ok-only
+      @ok="closeAssistedRecoveryResult"
+      @hidden="closeAssistedRecoveryResult"
+      centered
+    >
+      <p>Entregue este enlace únicamente al titular verificado:</p>
+      <b-form-input :value="assistedRecoveryUrl" readonly aria-label="Enlace renovado de acceso ciudadano" />
     </b-modal>
     <b-modal
       id="confirmClosePqrsModal"

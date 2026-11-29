@@ -225,9 +225,12 @@ export default defineComponent({
       }
     };
 
-    onMounted(() => {
+    onMounted(async () => {
       const token = effectiveAccessToken.value;
       if (token) {
+        if (route.params.accessToken) {
+          await router.replace({ name: 'PublicPqrsTrackFromLink', hash: `#${encodeURIComponent(token)}` });
+        }
         retrievePqrs(token);
       } else {
         isLoading.value = false;

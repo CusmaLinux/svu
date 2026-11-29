@@ -15,6 +15,7 @@ import co.edu.itp.svu.domain.Pqrs;
 import co.edu.itp.svu.domain.Respuesta;
 import co.edu.itp.svu.domain.User;
 import co.edu.itp.svu.domain.enumeration.PqrsType;
+import co.edu.itp.svu.repository.ArchivoAdjuntoRepository;
 import co.edu.itp.svu.repository.RespuestaRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -57,6 +58,9 @@ class ResponseSecurityIT {
     RespuestaRepository responses;
 
     @Autowired
+    ArchivoAdjuntoRepository attachedFiles;
+
+    @Autowired
     ObjectMapper json;
 
     @Autowired
@@ -93,7 +97,20 @@ class ResponseSecurityIT {
     }
 
     @AfterEach
-    void cleanup() {
+    void cleanup() throws IOException {
+        for (Object fixture : fixtures) {
+            if (fixture instanceof Respuesta response) {
+                for (ArchivoAdjunto file : attachedFiles.findByResponseAttachment_Id(response.getId())) {
+                    if (file.getUrlArchivo() != null) Files.deleteIfExists(
+                        Path.of(applicationProperties.getFile().getUploadDir()).resolve(file.getUrlArchivo())
+                    );
+                    attachedFiles.deleteById(file.getId());
+                }
+                mongo
+                    .getCollection("attachment_operation")
+                    .deleteMany(new org.bson.Document("case_id", new org.bson.types.ObjectId(response.getPqrs().getId())));
+            }
+        }
         for (Pqrs pqrs : fixtures.stream().filter(Pqrs.class::isInstance).map(Pqrs.class::cast).toList()) {
             responses.deleteAll(responses.findByPqrsId(pqrs.getId()));
         }
@@ -357,6 +374,7 @@ class ResponseSecurityIT {
         mvc.perform(get(API + "/{id}", local.getId()).with(as(localUser, FUNCTIONARY))).andExpect(status().isForbidden());
         deniedCreate(localUser, localCase, FUNCTIONARY);
         mvc.perform(get(API + "/{id}", local.getId()).with(as(remoteUser, FUNCTIONARY))).andExpect(status().isOk());
+        byte[] citizenFile = "synthetic citizen response file".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var publicResponse = new MockMultipartFile(
             "response",
             "",
@@ -365,14 +383,92 @@ class ResponseSecurityIT {
         );
         mvc
             .perform(
-                multipart("/api/public/pqrs/{token}/responses", localCase.getAccessToken())
+                multipart("/api/public/pqrs/responses")
                     .file(publicResponse)
+                    .file(new MockMultipartFile("files", "citizen-response.txt", "text/plain", citizenFile))
+                    .header("X-Citizen-Access-Token", localCase.getAccessToken())
                     .header("Idempotency-Key", UUID.randomUUID().toString())
             )
-            .andExpect(status().isCreated());
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$._transientAttachments[0].id").exists());
+        var created = mvc
+            .perform(get("/api/public/pqrs/access").header("X-Citizen-Access-Token", localCase.getAccessToken()))
+            .andExpect(status().isOk())
+            .andReturn();
+        String createdResponseId = json
+            .readTree(created.getResponse().getContentAsByteArray())
+            .path("_transientResponses")
+            .findValues("id")
+            .stream()
+            .map(com.fasterxml.jackson.databind.JsonNode::asText)
+            .filter(id -> responses.findById(id).map(response -> "Ciudadana".equals(response.getContenido())).orElse(false))
+            .findFirst()
+            .orElseThrow();
+        String citizenAttachmentId = attachedFiles.findByResponseAttachment_Id(createdResponseId).iterator().next().getId();
         mvc
-            .perform(get("/api/public/pqrs/{token}", localCase.getAccessToken()))
+            .perform(
+                get("/api/public/pqrs/attachments/{attachmentId}", citizenAttachmentId).header(
+                    "X-Citizen-Access-Token",
+                    localCase.getAccessToken()
+                )
+            )
+            .andExpect(status().isOk())
+            .andExpect(content().bytes(citizenFile));
+        mvc
+            .perform(
+                get("/api/public/pqrs/attachments/{attachmentId}", citizenAttachmentId).header(
+                    "X-Citizen-Access-Token",
+                    remoteCase.getAccessToken()
+                )
+            )
+            .andExpect(status().isForbidden());
+        mvc
+            .perform(get("/api/public/pqrs/access").header("X-Citizen-Access-Token", localCase.getAccessToken()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$._transientResponses[*].contenido", hasItems("Original", "Ciudadana")));
+    }
+
+    @Test
+    void institutionalMultipartResponsePublishesAndDownloadsOnlyInItsCaseContext() throws Exception {
+        byte[] bytes = "synthetic institutional response attachment".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        MockMultipartFile responsePart = new MockMultipartFile(
+            "response",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            json.writeValueAsBytes(Map.of("contenido", "Respuesta con adjunto", "pqrs", Map.of("id", localCase.getId())))
+        );
+        MockMultipartFile attachmentPart = new MockMultipartFile("files", "institutional.txt", "text/plain", bytes);
+        var result = mvc
+            .perform(
+                multipart(API)
+                    .file(responsePart)
+                    .file(attachmentPart)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .with(as(localUser, FUNCTIONARY))
+            )
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$._transientAttachments[0].id").exists())
+            .andExpect(jsonPath("$._transientAttachments[0].urlArchivo").value(nullValue()))
+            .andReturn();
+        String responseId = json.readTree(result.getResponse().getContentAsByteArray()).path("id").asText();
+        Respuesta created = responses.findById(responseId).orElseThrow();
+        fixtures.add(created);
+        String attachmentId = attachedFiles.findByResponseAttachment_Id(responseId).iterator().next().getId();
+        mvc
+            .perform(get("/api/pqrs/{id}/attachments/{attachmentId}", localCase.getId(), attachmentId).with(as(localUser, FUNCTIONARY)))
+            .andExpect(status().isOk())
+            .andExpect(content().bytes(bytes));
+        mvc
+            .perform(get("/api/pqrs/{id}/attachments/{attachmentId}", remoteCase.getId(), attachmentId).with(as(remoteUser, FUNCTIONARY)))
+            .andExpect(status().isForbidden());
+        mvc
+            .perform(
+                multipart(API)
+                    .file(responsePart)
+                    .file(attachmentPart)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .with(as(remoteUser, FUNCTIONARY))
+            )
+            .andExpect(status().isForbidden());
     }
 }

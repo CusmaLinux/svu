@@ -78,7 +78,16 @@ public class LoggingAspect {
         " || execution(* co.edu.itp.svu.service.PqrsService.assistedCitizenAccessRecovery(..))" +
         " || execution(* co.edu.itp.svu.web.rest.PqrsResource.requestCitizenAccessRecovery(..))" +
         " || execution(* co.edu.itp.svu.web.rest.PqrsResource.completeCitizenAccessRecovery(..))" +
-        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.assistedCitizenAccessRecovery(..))"
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.assistedCitizenAccessRecovery(..))" +
+        " || within(co.edu.itp.svu.service.PqrsService+)" +
+        " || within(co.edu.itp.svu.web.rest.PqrsResource+)" +
+        " || within(co.edu.itp.svu.service.ArchivoAdjuntoService+)" +
+        " || within(co.edu.itp.svu.web.rest.ArchivoAdjuntoResource+)" +
+        " || within(co.edu.itp.svu.service.FileExtractorService+)" +
+        " || within(co.edu.itp.svu.service.MailService+)" +
+        " || within(co.edu.itp.svu.service.RecaptchaService+)" +
+        " || within(co.edu.itp.svu.service.InformePqrsService+)" +
+        " || within(co.edu.itp.svu.web.rest.InformePqrsResource+)"
     )
     public void responseDataPointcut() {}
 
