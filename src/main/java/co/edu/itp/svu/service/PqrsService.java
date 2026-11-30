@@ -61,6 +61,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -132,7 +133,7 @@ public class PqrsService {
         MailService mailService,
         PqrsAuthorizationService authorization,
         DeadlineCalculationService deadlineCalculationService,
-        GeminiService geminiService,
+        @Nullable GeminiService geminiService,
         FileExtractorService fileExtractorService,
         SatisfactionSurveyRepository satisfactionSurveyRepository,
         SatisfactionSurveyMapper satisfactionSurveyMapper,
@@ -190,7 +191,12 @@ public class PqrsService {
 
     public String suggestOffice(String pqrsId) {
         Pqrs pqrs = pqrsRepository.findById(pqrsId).orElseThrow(() -> new BadRequestAlertException("Pqrs not found", "Pqrs", "idnotfound"));
+
         authorization.checkCaseReadAccess(pqrs);
+
+        if (geminiService == null) {
+            return null;
+        }
 
         List<Oficina> offices = oficinaRepository.findAll();
 
