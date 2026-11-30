@@ -1,14 +1,14 @@
 package co.edu.itp.svu.service;
 
 import co.edu.itp.svu.domain.ArchivoAdjunto;
+import co.edu.itp.svu.service.storage.AttachmentStorage;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.sourceforge.tess4j.Tesseract;
@@ -17,7 +17,6 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -25,8 +24,11 @@ public class FileExtractorService {
 
     private final Logger log = LoggerFactory.getLogger(FileExtractorService.class);
 
-    @Value("${application.file.upload-dir}")
-    private String uploadDir;
+    private final AttachmentStorage storage;
+
+    public FileExtractorService(AttachmentStorage storage) {
+        this.storage = storage;
+    }
 
     public String extractTextFromAttachments(Set<ArchivoAdjunto> attachments) {
         if (attachments == null || attachments.isEmpty()) {
@@ -37,41 +39,25 @@ public class FileExtractorService {
     }
 
     public String extractTextFromFile(ArchivoAdjunto attachment) {
-        String fileName = new File(attachment.getUrlArchivo()).getName();
-
-        try {
-            Path filePath = Paths.get(uploadDir, fileName);
-            File file = filePath.toFile();
-
-            if (!file.exists()) {
-                log.warn("File not found at path: {}", filePath);
-                return "";
-            }
-
+        Path temporary = null;
+        try (InputStream input = storage.open(attachment.getUrlArchivo())) {
+            temporary = Files.createTempFile("svu-ocr-", ".bin");
+            Files.copy(input, temporary, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             String mimeType = attachment.getTipo();
-            if (mimeType == null) {
-                try {
-                    mimeType = Files.probeContentType(filePath);
-                } catch (IOException e) {
-                    log.warn("Could not determine MIME type for file: {}", fileName, e);
-                }
-            }
-
-            log.debug("Extracting text from file: {} with MIME type: {}", fileName, mimeType);
-
-            if ("application/pdf".equalsIgnoreCase(mimeType)) {
-                return extractTextFromPdf(file);
-            } else if (mimeType != null && mimeType.startsWith("image/")) {
-                return extractTextFromImage(file);
-            } else if (mimeType != null && mimeType.startsWith("text/")) {
-                return extractTextFromTextFile(file);
-            } else {
-                log.warn("Unsupported file type for text extraction: {}. Skipping file: {}", mimeType, fileName);
-                return "";
-            }
-        } catch (Exception e) {
-            log.error("Error processing file {}: {}", fileName, e.getMessage(), e);
+            File file = temporary.toFile();
+            if ("application/pdf".equalsIgnoreCase(mimeType)) return extractTextFromPdf(file);
+            if (mimeType != null && mimeType.startsWith("image/")) return extractTextFromImage(file);
+            if (mimeType != null && mimeType.startsWith("text/")) return extractTextFromTextFile(file);
             return "";
+        } catch (Exception e) {
+            log.warn("Authorized attachment extraction failed: {}", e.getClass().getSimpleName());
+            return "";
+        } finally {
+            if (temporary != null) try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException e) {
+                log.warn("Could not remove temporary extraction file");
+            }
         }
     }
 
@@ -80,7 +66,7 @@ public class FileExtractorService {
             PDFTextStripper pdfStripper = new PDFTextStripper();
             return pdfStripper.getText(document);
         } catch (IOException e) {
-            log.error("Error extracting text from PDF file {}: {}", file.getName(), e.getMessage(), e);
+            log.warn("PDF text extraction failed: {}", e.getClass().getSimpleName());
             return "";
         }
     }
@@ -89,7 +75,7 @@ public class FileExtractorService {
         try {
             return Files.readString(file.toPath());
         } catch (IOException e) {
-            log.error("Error reading text file {}: {}", file.getName(), e.getMessage(), e);
+            log.warn("Text extraction failed: {}", e.getClass().getSimpleName());
             return "";
         }
     }
@@ -132,10 +118,9 @@ public class FileExtractorService {
 
             tesseract.setLanguage(language);
 
-            log.info("Performing OCR on {} with language: {}", file.getName(), language);
             return tesseract.doOCR(file);
         } catch (TesseractException e) {
-            log.error("Error extracting text from image {} with language {}: {}", file.getName(), language, e.getMessage(), e);
+            log.warn("Image OCR failed for language {}", language);
             return "";
         } catch (URISyntaxException e) {
             log.error("Error converting tessdata folder path. This can happen with unusual characters in the project path.", e);

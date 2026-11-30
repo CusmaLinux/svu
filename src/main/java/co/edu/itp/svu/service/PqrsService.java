@@ -6,14 +6,16 @@ import co.edu.itp.svu.domain.Pqrs;
 import co.edu.itp.svu.domain.Respuesta;
 import co.edu.itp.svu.domain.SatisfactionSurvey;
 import co.edu.itp.svu.domain.User;
+import co.edu.itp.svu.domain.attachment.AttachmentOperationType;
 import co.edu.itp.svu.domain.enumeration.PqrsStatus;
 import co.edu.itp.svu.repository.ArchivoAdjuntoRepository;
+import co.edu.itp.svu.repository.AttachmentPublicationVisibilityRepository;
 import co.edu.itp.svu.repository.OficinaRepository;
 import co.edu.itp.svu.repository.PqrsRepository;
 import co.edu.itp.svu.repository.RespuestaRepository;
 import co.edu.itp.svu.repository.SatisfactionSurveyRepository;
-import co.edu.itp.svu.repository.UserRepository;
 import co.edu.itp.svu.security.AuthoritiesConstants;
+import co.edu.itp.svu.security.PqrsAuthorizationService;
 import co.edu.itp.svu.security.SecurityUtils;
 import co.edu.itp.svu.service.dto.ArchivoAdjuntoDTO;
 import co.edu.itp.svu.service.dto.CreateSatisfactionSurveyDTO;
@@ -32,6 +34,11 @@ import co.edu.itp.svu.service.mapper.api.PublicPqrsMapper;
 import co.edu.itp.svu.service.mapper.api.PublicResponseMapper;
 import co.edu.itp.svu.service.notification.PqrsNotificationService;
 import co.edu.itp.svu.service.notification.PqrsNotificationService.PqrsNotificationType;
+import co.edu.itp.svu.service.storage.AttachmentOperationCoordinator;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -39,6 +46,7 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.IsoFields;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -48,6 +56,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -68,11 +82,15 @@ public class PqrsService {
 
     private final ArchivoAdjuntoRepository attachedFileRepository;
 
+    private final AttachmentPublicationVisibilityRepository attachmentVisibility;
+
+    private final AttachmentOperationCoordinator attachmentOperations;
+
     private final ArchivoAdjuntoService attachedFileService;
 
     private final RespuestaRepository responseRepository;
 
-    private final UserRepository userRepository;
+    private final PqrsAuthorizationService authorization;
 
     private final PqrsNotificationService pqrsNotificationService;
 
@@ -95,6 +113,7 @@ public class PqrsService {
     private final SatisfactionSurveyRepository satisfactionSurveyRepository;
 
     private final SatisfactionSurveyMapper satisfactionSurveyMapper;
+    private final MongoTemplate mongo;
 
     public PqrsService(
         PqrsRepository pqrsRepository,
@@ -102,6 +121,8 @@ public class PqrsService {
         ArchivoAdjuntoMapper archivoAdjuntoMapper,
         OficinaRepository oficinaRepository,
         ArchivoAdjuntoRepository attachedFileRepository,
+        AttachmentPublicationVisibilityRepository attachmentVisibility,
+        AttachmentOperationCoordinator attachmentOperations,
         ArchivoAdjuntoService attachedFileService,
         OficinaMapper oficinaMapper,
         PqrsNotificationService pqrsNotificationService,
@@ -110,17 +131,20 @@ public class PqrsService {
         PublicResponseMapper publicResponseMapper,
         SequenceGeneratorService sequenceGenerator,
         MailService mailService,
-        UserRepository userRepository,
+        PqrsAuthorizationService authorization,
         DeadlineCalculationService deadlineCalculationService,
-        GeminiService geminiService,
+        @Nullable GeminiService geminiService,
         FileExtractorService fileExtractorService,
         SatisfactionSurveyRepository satisfactionSurveyRepository,
-        SatisfactionSurveyMapper satisfactionSurveyMapper
+        SatisfactionSurveyMapper satisfactionSurveyMapper,
+        MongoTemplate mongo
     ) {
         this.pqrsRepository = pqrsRepository;
         this.pqrsMapper = pqrsMapper;
         this.oficinaRepository = oficinaRepository;
         this.attachedFileRepository = attachedFileRepository;
+        this.attachmentVisibility = attachmentVisibility;
+        this.attachmentOperations = attachmentOperations;
         this.attachedFileService = attachedFileService;
         this.oficinaMapper = oficinaMapper;
         this.pqrsNotificationService = pqrsNotificationService;
@@ -129,12 +153,13 @@ public class PqrsService {
         this.publicResponseMapper = publicResponseMapper;
         this.sequenceGenerator = sequenceGenerator;
         this.mailService = mailService;
-        this.userRepository = userRepository;
+        this.authorization = authorization;
         this.deadlineCalculationService = deadlineCalculationService;
         this.geminiService = geminiService;
         this.fileExtractorService = fileExtractorService;
         this.satisfactionSurveyRepository = satisfactionSurveyRepository;
         this.satisfactionSurveyMapper = satisfactionSurveyMapper;
+        this.mongo = mongo;
     }
 
     public void saveSatisfactionSurvey(String accessToken, CreateSatisfactionSurveyDTO createSurveyDTO) {
@@ -159,15 +184,23 @@ public class PqrsService {
         satisfactionSurveyRepository.save(survey);
 
         pqrs.setSatisfactionSurvey(survey);
-        pqrsRepository.save(pqrs);
+        if (!pqrsRepository.updateSatisfactionSurvey(pqrs.getId(), survey)) throw new ConflictException(
+            "The case changed; retry the survey"
+        );
     }
 
     public String suggestOffice(String pqrsId) {
         Pqrs pqrs = pqrsRepository.findById(pqrsId).orElseThrow(() -> new BadRequestAlertException("Pqrs not found", "Pqrs", "idnotfound"));
 
+        authorization.checkCaseReadAccess(pqrs);
+
+        if (geminiService == null) {
+            return null;
+        }
+
         List<Oficina> offices = oficinaRepository.findAll();
 
-        Set<ArchivoAdjunto> attachments = attachedFileRepository.findByPqrsAttachment_Id(pqrsId);
+        Set<ArchivoAdjunto> attachments = visibleAttachments(attachedFileRepository.findByPqrsAttachment_Id(pqrsId));
 
         String fileText = fileExtractorService.extractTextFromAttachments(attachments);
 
@@ -181,64 +214,58 @@ public class PqrsService {
      * @return the persisted entity.
      */
     public Optional<PqrsDTO> partialUpdate(PqrsDTO pqrsDTO) {
-        LOG.debug("Request to partially update Pqrs : {}", pqrsDTO);
         return pqrsRepository
             .findById(pqrsDTO.getId())
             .map(existingPqrs -> {
+                // Partial updates can modify sensitive fields; only privileged staff may use this endpoint.
+                authorization.requireAdministrativeCaseAccess();
+                long expectedRevision = existingPqrs.getAuthorizationRevision();
+                Pqrs.Publication publication = existingPqrs.getPublication();
+                Pqrs.ResponsePublicationLock lock = existingPqrs.getResponsePublicationLock();
+                Set<ArchivoAdjunto> currentAttachments = existingPqrs.getArchivosAdjuntos();
+                validateExistingAttachmentIds(pqrsDTO.getArchivosAdjuntosDTO(), existingPqrs.getId());
                 pqrsMapper.partialUpdate(existingPqrs, pqrsDTO);
+                existingPqrs.setArchivosAdjuntos(currentAttachments);
+                existingPqrs.setPublication(publication);
+                existingPqrs.setResponsePublicationLock(lock);
+                existingPqrs.setAuthorizationRevision(expectedRevision);
+                boolean officeChanged =
+                    pqrsDTO.getOficinaResponder() != null &&
+                    !Objects.equals(
+                        existingPqrs.getOficinaResponder() == null ? null : existingPqrs.getOficinaResponder().getId(),
+                        pqrsDTO.getOficinaResponder().getId()
+                    );
+                if (officeChanged) existingPqrs.setAuthorizationRevision(expectedRevision + 1);
+                if (!pqrsRepository.replaceIfAuthorizationCurrent(existingPqrs, expectedRevision, officeChanged)) {
+                    throw new ConflictException("The case assignment or publication changed; reload the case");
+                }
                 return existingPqrs;
             })
-            .map(pqrsRepository::save)
-            .map(pqrsMapper::toDto);
+            .map(this::toPqrsDto);
     }
 
-    /**
-     * Get all the pqrs.
-     *
-     * @param pageable the pagination information.
-     * @return the list of entities.
-     */
     public Page<PqrsDTO> findAll(String state, String idOffice, LocalDate date, Pageable pageable) {
-        LOG.debug("Request to get all Pqrs");
-        String closedState = "CERRADA";
-        boolean isIdOfficeProvided = idOffice != null && !idOffice.trim().isEmpty();
-
-        if (closedState.equals(state) && !isIdOfficeProvided) {
-            return pqrsRepository.findAllByEstadoNotAndFechaCreacionLessThanEqual(state, date, pageable).map(pqrsMapper::toDto);
-        } else if (!closedState.equals(state) && !isIdOfficeProvided) {
-            return pqrsRepository.findAllByEstadoAndFechaCreacionLessThanEqual(state, date, pageable).map(pqrsMapper::toDto);
-        } else if (closedState.equals(state) && isIdOfficeProvided) {
-            return pqrsRepository
-                .findByEstadoNotAndOficinaResponder_IdAndFechaCreacionLessThanEqual(state, idOffice, date, pageable)
-                .map(pqrsMapper::toDto);
-        } else if (!closedState.equals(state) && isIdOfficeProvided) {
-            return pqrsRepository
-                .findByEstadoAndOficinaResponder_IdAndFechaCreacionLessThanEqual(state, idOffice, date, pageable)
-                .map(pqrsMapper::toDto);
+        Optional<String> office = authorization.requireOfficeFilter(idOffice);
+        boolean excludeState = "CERRADA".equals(state);
+        Page<Pqrs> page;
+        if (office.isPresent()) {
+            String officeId = office.orElseThrow();
+            page = excludeState
+                ? pqrsRepository.findByEstadoNotAndOficinaResponder_IdAndFechaCreacionLessThanEqual(state, officeId, date, pageable)
+                : pqrsRepository.findByEstadoAndOficinaResponder_IdAndFechaCreacionLessThanEqual(state, officeId, date, pageable);
+        } else {
+            page = excludeState
+                ? pqrsRepository.findAllByEstadoNotAndFechaCreacionLessThanEqual(state, date, pageable)
+                : pqrsRepository.findAllByEstadoAndFechaCreacionLessThanEqual(state, date, pageable);
         }
-        return pqrsRepository.findAll(pageable).map(pqrsMapper::toDto);
+        return page.map(this::toPqrsDto);
     }
 
     @Transactional(readOnly = true)
     public Page<PqrsDTO> search(String criteria, Pageable pageable) {
-        LOG.debug("Request to search for a page of Pqrs for query {}", criteria);
+        Optional<String> officeId = authorization.requireOperationalOffice();
 
-        String officeId = null;
-
-        if (SecurityUtils.hasCurrentUserThisAuthority(AuthoritiesConstants.FUNCTIONARY)) {
-            String currentUserLogin = SecurityUtils.getCurrentUserLogin()
-                .orElseThrow(() -> new IllegalStateException("Current user login not found"));
-
-            User currentUser = userRepository
-                .findOneByLogin(currentUserLogin)
-                .orElseThrow(() -> new IllegalStateException("User not found: " + currentUserLogin));
-
-            String userResponsibleId = currentUser.getId();
-
-            officeId = oficinaRepository.findByResponsable_Id(userResponsibleId).map(Oficina::getId).orElse(null);
-        }
-
-        return pqrsRepository.search(criteria, officeId, pageable).map(pqrsMapper::toDto);
+        return pqrsRepository.search(criteria, officeId, pageable).map(this::toPqrsDto);
     }
 
     /**
@@ -248,8 +275,12 @@ public class PqrsService {
      * @return the entity.
      */
     public Optional<PqrsDTO> findOne(String id) {
-        LOG.debug("Request to get Pqrs : {}", id);
-        return pqrsRepository.findById(id).map(pqrsMapper::toDto);
+        return pqrsRepository
+            .findById(id)
+            .map(pqrs -> {
+                authorization.checkCaseReadAccess(pqrs);
+                return toPqrsDto(pqrs);
+            });
     }
 
     /**
@@ -258,7 +289,7 @@ public class PqrsService {
      * @param id the id of the entity.
      */
     public void delete(String id) {
-        LOG.debug("Request to delete Pqrs : {}", id);
+        authorization.requireAdministrativeCaseAccess();
         pqrsRepository.deleteById(id);
     }
 
@@ -270,18 +301,7 @@ public class PqrsService {
      */
     public Page<PqrsDTO> findAllOficina(Pageable pageable) {
         LOG.debug("Request to get all Pqrs");
-        Page<Pqrs> pqrsPage = pqrsRepository.findAll(pageable);
-        return pqrsPage.map(pqrs -> {
-            PqrsDTO dto = pqrsMapper.toDto(pqrs);
-            if (dto.getOficinaResponder() != null && dto.getOficinaResponder().getId() != null) {
-                Optional<Oficina> oficinaOpt = this.oficinaRepository.findById(dto.getOficinaResponder().getId());
-                oficinaOpt.ifPresent(oficina -> {
-                    OficinaDTO oficinaDTO = oficinaMapper.toDto(oficina);
-                    dto.setOficinaResponder(oficinaDTO);
-                });
-            }
-            return dto;
-        });
+        return pqrsRepository.search("", authorization.requireOperationalOffice(), pageable).map(this::mapPqrsToDtoWithOffice);
     }
 
     public Optional<PqrsDTO> findPqrsById(String id) {
@@ -289,19 +309,22 @@ public class PqrsService {
         return pqrsRepository
             .findById(id)
             .map(pqrs -> {
-                Set<ArchivoAdjunto> pqrsAttachments = attachedFileRepository.findByPqrsAttachment_Id(pqrs.getId());
+                authorization.checkCaseReadAccess(pqrs);
+                Set<ArchivoAdjunto> pqrsAttachments = visibleAttachments(attachedFileRepository.findByPqrsAttachment_Id(pqrs.getId()));
                 pqrs.set_transientAttachments(pqrsAttachments != null ? pqrsAttachments : new HashSet<>());
 
-                List<Respuesta> responsesFromDb = responseRepository.findByPqrsId(pqrs.getId());
+                List<Respuesta> responsesFromDb = visibleResponses(pqrs.getId());
                 Set<Respuesta> populatedResponses = new HashSet<>();
                 for (Respuesta response : responsesFromDb) {
-                    Set<ArchivoAdjunto> responseAttachments = attachedFileRepository.findByResponseAttachment_Id(response.getId());
+                    Set<ArchivoAdjunto> responseAttachments = visibleAttachments(
+                        attachedFileRepository.findByResponseAttachment_Id(response.getId())
+                    );
                     response.set_transientAttachments(responseAttachments != null ? responseAttachments : new HashSet<>());
                     populatedResponses.add(response);
                 }
                 pqrs.set_transientResponses(populatedResponses);
 
-                PqrsDTO dto = pqrsMapper.toDto(pqrs);
+                PqrsDTO dto = toPqrsDto(pqrs);
                 if (dto.getOficinaResponder() != null && dto.getOficinaResponder().getId() != null) {
                     Optional<Oficina> oficinaOpt = this.oficinaRepository.findById(dto.getOficinaResponder().getId());
                     oficinaOpt.ifPresent(oficina -> {
@@ -314,7 +337,7 @@ public class PqrsService {
     }
 
     private PqrsDTO mapPqrsToDtoWithOffice(Pqrs pqrs) {
-        PqrsDTO dto = pqrsMapper.toDto(pqrs);
+        PqrsDTO dto = toPqrsDto(pqrs);
         if (pqrs.getOficinaResponder() != null && pqrs.getOficinaResponder().getId() != null) {
             oficinaRepository
                 .findById(pqrs.getOficinaResponder().getId())
@@ -326,8 +349,46 @@ public class PqrsService {
         return dto;
     }
 
+    private PqrsDTO toPqrsDto(Pqrs pqrs) {
+        PqrsDTO dto = pqrsMapper.toDto(pqrs);
+        hideManagedKeys(dto.getArchivosAdjuntosDTO());
+        hideManagedKeys(dto.get_transientAttachments());
+        if (dto.get_transientResponses() != null) dto
+            .get_transientResponses()
+            .forEach(response -> hideManagedKeys(response.get_transientAttachments()));
+        return dto;
+    }
+
+    private PublicPqrsDTO hideManagedKeys(PublicPqrsDTO dto) {
+        if (dto == null) return null;
+        hidePublicAttachmentLocations(dto.get_transientAttachments());
+        if (dto.get_transientResponses() != null) dto.get_transientResponses().forEach(this::hideManagedKeys);
+        return dto;
+    }
+
+    private PublicResponseDTO hideManagedKeys(PublicResponseDTO dto) {
+        if (dto != null) hidePublicAttachmentLocations(dto.get_transientAttachments());
+        return dto;
+    }
+
+    private void hidePublicAttachmentLocations(Set<ArchivoAdjuntoDTO> attachments) {
+        if (attachments != null) attachments.stream().filter(Objects::nonNull).forEach(attachment -> attachment.setUrlArchivo(null));
+    }
+
+    private void hideManagedKeys(Set<ArchivoAdjuntoDTO> attachments) {
+        if (attachments == null) return;
+        for (ArchivoAdjuntoDTO attachment : attachments) {
+            if (attachment != null && attachment.getId() != null && attachmentVisibility.isManaged(attachment.getId())) {
+                attachment.setUrlArchivo(null);
+            }
+        }
+    }
+
     public PqrsDTO create(PqrsDTO pqrsDTO) {
-        LOG.debug("Request to create a Pqrs: {}", pqrsDTO);
+        authorization.requireAdministrativeCaseAccess();
+        if (pqrsDTO.getArchivosAdjuntosDTO() != null && !pqrsDTO.getArchivosAdjuntosDTO().isEmpty()) {
+            throw new org.springframework.security.access.AccessDeniedException("Attachments must be sent with the secure operation");
+        }
         Pqrs pqrs = pqrsMapper.toEntity(pqrsDTO);
         pqrs.setEstado(PqrsStatus.PENDING.getDisplayName());
 
@@ -340,177 +401,120 @@ public class PqrsService {
         Oficina office = oficinaRepository.findByNombre("Ventanilla Unica");
         pqrs.setOficinaResponder(office);
 
-        if (pqrsDTO.getArchivosAdjuntosDTO() != null) {
-            Set<ArchivoAdjunto> archivosAdjuntos = pqrsDTO
-                .getArchivosAdjuntosDTO()
-                .stream()
-                .map(this::convertToEntity)
-                .collect(Collectors.toSet());
-            pqrs.setArchivosAdjuntos(archivosAdjuntos);
-        }
-
         pqrs = pqrsRepository.save(pqrs);
 
-        if (SecurityUtils.hasCurrentUserAnyOfAuthorities(AuthoritiesConstants.FRONT_DESK_CS, AuthoritiesConstants.ADMIN)) {
-            pqrsNotificationService.sendPqrsNotification(
-                pqrs,
-                PqrsNotificationService.PqrsNotificationType.PQRS_CREATED,
-                AuthoritiesConstants.FRONT_DESK_CS
-            );
-        }
+        pqrsNotificationService.sendPqrsNotification(
+            pqrs,
+            PqrsNotificationService.PqrsNotificationType.PQRS_CREATED,
+            AuthoritiesConstants.FRONT_DESK_CS
+        );
 
         return mapPqrsToDtoWithOffice(pqrs);
     }
 
-    private ArchivoAdjunto convertToEntity(ArchivoAdjuntoDTO dto) {
-        ArchivoAdjunto archivo = new ArchivoAdjunto();
-        archivo.setId(dto.getId());
-        archivo.setNombre(dto.getNombre());
-        archivo.setTipo(dto.getTipo());
-        archivo.setUrlArchivo(dto.getUrlArchivo());
-        archivo.setFechaSubida(dto.getFechaSubida());
-
-        return archivo;
-    }
-
     public PqrsDTO update(PqrsDTO pqrsDTO) {
         Pqrs pqrs = pqrsMapper.toEntity(pqrsDTO);
-        LOG.info("pqrs --------------------------------- {}", pqrs.toString());
         Pqrs oldPqrs = pqrsRepository.findById(pqrs.getId()).orElse(null);
 
         if (oldPqrs == null) {
             throw new BadRequestAlertException("Pqrs not found", "Pqrs", "idnotfound");
         }
+        // The marker is intentionally absent from REST DTOs; legacy edits must preserve it.
+        validateExistingAttachmentIds(pqrsDTO.getArchivosAdjuntosDTO(), oldPqrs.getId());
+        pqrs.setArchivosAdjuntos(oldPqrs.getArchivosAdjuntos());
+        pqrs.setPublication(oldPqrs.getPublication());
+        pqrs.setResponsePublicationLock(oldPqrs.getResponsePublicationLock());
+        pqrs.setAuthorizationRevision(oldPqrs.getAuthorizationRevision());
+        authorization.checkCaseWriteAccess(oldPqrs, pqrs);
+        boolean changeOffice = !Objects.equals(
+            oldPqrs.getOficinaResponder() == null ? null : oldPqrs.getOficinaResponder().getId(),
+            pqrs.getOficinaResponder() == null ? null : pqrs.getOficinaResponder().getId()
+        );
+        if (changeOffice) pqrs.setAuthorizationRevision(oldPqrs.getAuthorizationRevision() + 1);
+        boolean changeDeadline = !Objects.equals(oldPqrs.getDaysToReply(), pqrs.getDaysToReply());
+        if (changeDeadline) pqrs.setFechaLimiteRespuesta(
+            deadlineCalculationService.calculateDeadline(oldPqrs.getFechaCreacion(), pqrs.getDaysToReply())
+        );
 
+        validateExistingAttachmentIds(pqrsDTO.get_transientAttachments(), pqrs.getId());
+
+        if (!pqrsRepository.replaceIfAuthorizationCurrent(pqrs, oldPqrs.getAuthorizationRevision(), changeOffice)) {
+            throw new ConflictException("The case assignment or publication changed; reload the case");
+        }
         if (SecurityUtils.isAuthenticated()) {
-            if (PqrsStatus.RESOLVED.getDisplayName().equalsIgnoreCase(pqrs.getEstado())) {
-                boolean changeState = !Objects.equals(oldPqrs.getEstado(), pqrs.getEstado());
-
-                if (changeState) {
-                    pqrsNotificationService.sendPqrsNotification(
-                        pqrs,
-                        PqrsNotificationType.PQRS_RESOLVED,
-                        AuthoritiesConstants.FRONT_DESK_CS
-                    );
-                }
+            if (
+                PqrsStatus.RESOLVED.getDisplayName().equalsIgnoreCase(pqrs.getEstado()) &&
+                !Objects.equals(oldPqrs.getEstado(), pqrs.getEstado())
+            ) {
+                pqrsNotificationService.sendPqrsNotification(
+                    pqrs,
+                    PqrsNotificationService.PqrsNotificationType.PQRS_RESOLVED,
+                    AuthoritiesConstants.FRONT_DESK_CS
+                );
             }
-
-            boolean changeOffice =
-                (oldPqrs.getOficinaResponder() != null && pqrs.getOficinaResponder() != null) &&
-                !Objects.equals(oldPqrs.getOficinaResponder().getId(), pqrs.getOficinaResponder().getId());
-
             if (changeOffice) {
-                Oficina office = oficinaRepository.findById(pqrs.getOficinaResponder().getId()).orElse(null);
-                User responsible = office.getResponsable();
-                pqrsNotificationService.sendPqrsNotification(pqrs, PqrsNotificationType.PQRS_ASSIGNED, responsible);
-            }
-
-            boolean changeDeadline = !Objects.equals(oldPqrs.getDaysToReply(), pqrs.getDaysToReply());
-            if (changeDeadline) {
-                Instant newDeadline = deadlineCalculationService.calculateDeadline(oldPqrs.getFechaCreacion(), pqrs.getDaysToReply());
-                pqrs.setFechaLimiteRespuesta(newDeadline);
-            }
-        }
-
-        Pqrs savedPqrs = pqrsRepository.save(pqrs);
-        Set<ArchivoAdjunto> successfullyLinkedAttachments = new HashSet<>();
-
-        if (pqrsDTO.get_transientAttachments() != null && !pqrsDTO.get_transientAttachments().isEmpty()) {
-            for (ArchivoAdjuntoDTO adjuntoDTO : pqrsDTO.get_transientAttachments()) {
-                if (adjuntoDTO.getId() != null) {
-                    Optional<ArchivoAdjunto> adjuntoOpt = attachedFileRepository.findById(adjuntoDTO.getId());
-                    adjuntoOpt.ifPresentOrElse(
-                        adjuntoToLink -> {
-                            adjuntoToLink.setPqrsAttachment(savedPqrs);
-                            attachedFileRepository.save(adjuntoToLink);
-                            successfullyLinkedAttachments.add(adjuntoToLink);
-                        },
-                        () ->
-                            LOG.warn(
-                                "ArchivoAdjunto with ID {} provided in DTO not found. Cannot link to PQRS {}.",
-                                adjuntoDTO.getId(),
-                                savedPqrs.getId()
-                            )
+                oficinaRepository
+                    .findById(pqrs.getOficinaResponder().getId())
+                    .map(Oficina::getResponsable)
+                    .ifPresent(responsible ->
+                        pqrsNotificationService.sendPqrsNotification(pqrs, PqrsNotificationType.PQRS_ASSIGNED, responsible)
                     );
-                } else {
-                    LOG.warn("ArchivoAdjuntoDTO in _transientAttachments is missing an ID. Cannot link.");
-                }
             }
         }
-
-        if (!successfullyLinkedAttachments.isEmpty()) {
-            savedPqrs.set_transientAttachments(successfullyLinkedAttachments);
-        } else {
-            savedPqrs.set_transientAttachments(new HashSet<>());
-        }
-
-        return pqrsMapper.toDto(savedPqrs);
+        return toPqrsDto(pqrs);
     }
 
-    public PublicPqrsDTO createPublicPqrs(PublicPqrsDTO publicPqrsDTO) {
-        LOG.debug("Request to create public Pqrs : {}", publicPqrsDTO);
-        Pqrs pqrs = publicPqrsMapper.toEntity(publicPqrsDTO);
+    private void validateExistingAttachmentIds(Set<ArchivoAdjuntoDTO> submitted, String caseId) {
+        if (submitted == null) return;
+        Set<String> existingIds = attachedFileRepository
+            .findByPqrsAttachment_Id(caseId)
+            .stream()
+            .filter(file -> attachmentVisibility.isVisible(file.getId()))
+            .map(ArchivoAdjunto::getId)
+            .collect(Collectors.toSet());
+        if (submitted.stream().anyMatch(file -> file == null || !existingIds.contains(file.getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Attachment associations require the operation flow");
+        }
+    }
 
-        Instant globalCurrentDate = Instant.now();
-
+    public PublicPqrsDTO createPublicPqrs(PublicPqrsDTO input, List<MultipartFile> files, String requestKey) {
+        if (input.getAccessToken() != null) throw new BadRequestAlertException(
+            "A new public PQRSD cannot include an access token",
+            "pqrs",
+            "idexists"
+        );
+        rejectAttachmentIdentifiers(input.get_transientAttachments());
+        Pqrs pqrs = publicPqrsMapper.toEntity(input);
+        Instant now = Instant.now();
         pqrs.setEstado(PqrsStatus.PENDING.getDisplayName());
         pqrs.setDaysToReply(15);
         pqrs.setAccessToken(UUID.randomUUID().toString());
-        pqrs.setFechaCreacion(globalCurrentDate);
+        pqrs.setFechaCreacion(now);
         pqrs.setFileNumber(generateFileNumber());
-
-        Instant deadline = deadlineCalculationService.calculateDeadline(pqrs.getFechaCreacion(), pqrs.getDaysToReply());
-        pqrs.setFechaLimiteRespuesta(deadline);
-
+        pqrs.setFechaLimiteRespuesta(deadlineCalculationService.calculateDeadline(now, 15));
         Oficina office = oficinaRepository.findByNombre("Ventanilla Unica");
+        if (office == null) throw new IllegalStateException("Default intake office is unavailable");
         pqrs.setOficinaResponder(office);
-
-        Pqrs savedPqrs = pqrsRepository.save(pqrs);
-
-        Set<ArchivoAdjunto> successfullyLinkedAttachments = new HashSet<>();
-
-        if (publicPqrsDTO.get_transientAttachments() != null && !publicPqrsDTO.get_transientAttachments().isEmpty()) {
-            for (ArchivoAdjuntoDTO adjuntoDTO : publicPqrsDTO.get_transientAttachments()) {
-                if (adjuntoDTO.getId() != null) {
-                    Optional<ArchivoAdjunto> adjuntoOpt = attachedFileRepository.findById(adjuntoDTO.getId());
-                    adjuntoOpt.ifPresentOrElse(
-                        adjuntoToLink -> {
-                            adjuntoToLink.setPqrsAttachment(savedPqrs);
-                            attachedFileRepository.save(adjuntoToLink);
-                            successfullyLinkedAttachments.add(adjuntoToLink);
-                        },
-                        () ->
-                            LOG.warn(
-                                "ArchivoAdjunto with ID {} provided in DTO not found. Cannot link to PQRS {}.",
-                                adjuntoDTO.getId(),
-                                savedPqrs.getId()
-                            )
-                    );
-                } else {
-                    LOG.warn("ArchivoAdjuntoDTO in _transientAttachments is missing an ID. Cannot link.");
-                }
-            }
-        }
-
-        if (!successfullyLinkedAttachments.isEmpty()) {
-            savedPqrs.set_transientAttachments(successfullyLinkedAttachments);
-        } else {
-            savedPqrs.set_transientAttachments(new HashSet<>());
-        }
-
-        if (pqrs != null) {
-            pqrsNotificationService.sendPqrsNotification(
-                pqrs,
-                PqrsNotificationService.PqrsNotificationType.PQRS_CREATED,
-                AuthoritiesConstants.FRONT_DESK_CS
-            );
-        }
-
-        if (pqrs.getRequesterEmail() != null) {
-            mailService.sendAccessToken(savedPqrs);
-        }
-
-        return publicPqrsMapper.toDto(savedPqrs);
+        Map<String, String> identityFields = Map.of(
+            "type",
+            String.valueOf(input.getType()),
+            "title",
+            input.getTitulo(),
+            "description",
+            input.getDescripcion() == null ? "" : input.getDescripcion(),
+            "requesterEmail",
+            input.getRequesterEmail() == null ? "" : input.getRequesterEmail()
+        );
+        Pqrs created = attachmentOperations.publishCase(pqrs, files, requestKey, List.of("PUBLIC_CASE_CREATE"), identityFields);
+        String operationId = created.getPublication().getOperationId();
+        pqrsNotificationService.sendPqrsNotificationOnce(
+            created,
+            PqrsNotificationType.PQRS_CREATED,
+            AuthoritiesConstants.FRONT_DESK_CS,
+            operationId
+        );
+        if (created.getRequesterEmail() != null) mailService.sendAccessToken(created);
+        return hideManagedKeys(publicPqrsMapper.toDto(created));
     }
 
     /**
@@ -544,70 +548,163 @@ public class PqrsService {
 
     @Transactional(readOnly = true)
     public Optional<PublicPqrsDTO> findPublicPqrsByAccessToken(String accessToken) {
-        LOG.debug("Request to get public Pqrs by access token : {}", accessToken);
         Optional<Pqrs> pqrsOpt = pqrsRepository.findByAccessToken(accessToken);
 
         return pqrsOpt.map(pqrs -> {
-            Set<ArchivoAdjunto> pqrsAttachments = attachedFileRepository.findByPqrsAttachment_Id(pqrs.getId());
+            Set<ArchivoAdjunto> pqrsAttachments = visibleAttachments(attachedFileRepository.findByPqrsAttachment_Id(pqrs.getId()));
             pqrs.set_transientAttachments(pqrsAttachments != null ? pqrsAttachments : new HashSet<>());
 
-            List<Respuesta> responsesFromDb = responseRepository.findByPqrsId(pqrs.getId());
+            List<Respuesta> responsesFromDb = visibleResponses(pqrs.getId());
             Set<Respuesta> populatedResponses = new HashSet<>();
             for (Respuesta response : responsesFromDb) {
-                Set<ArchivoAdjunto> responseAttachments = attachedFileRepository.findByResponseAttachment_Id(response.getId());
+                Set<ArchivoAdjunto> responseAttachments = visibleAttachments(
+                    attachedFileRepository.findByResponseAttachment_Id(response.getId())
+                );
                 response.set_transientAttachments(responseAttachments != null ? responseAttachments : new HashSet<>());
                 populatedResponses.add(response);
             }
             pqrs.set_transientResponses(populatedResponses);
 
-            return publicPqrsMapper.toDto(pqrs);
+            PublicPqrsDTO dto = hideManagedKeys(publicPqrsMapper.toDto(pqrs));
+            dto.setAccessToken(null);
+            dto.setRequesterEmail(null);
+            return dto;
         });
     }
 
-    public PublicResponseDTO addPublicResponseToPqrs(String accessToken, PublicResponseDTO publicResponseDTO, List<MultipartFile> files) {
-        LOG.debug("Request to add public response to Pqrs with access token: {}", accessToken);
+    private List<Respuesta> visibleResponses(String pqrsId) {
+        return responseRepository
+            .findByPqrsId(pqrsId)
+            .stream()
+            .filter(response -> response.getPublication() == null || !"PREPARING".equals(response.getPublication().getState()))
+            .toList();
+    }
+
+    private Set<ArchivoAdjunto> visibleAttachments(Set<ArchivoAdjunto> attachments) {
+        if (attachments == null) return new HashSet<>();
+        return attachments.stream().filter(file -> attachmentVisibility.isVisible(file.getId())).collect(Collectors.toSet());
+    }
+
+    public PublicResponseDTO addPublicResponseToPqrs(
+        String accessToken,
+        PublicResponseDTO publicResponseDTO,
+        List<MultipartFile> files,
+        String requestKey
+    ) {
         Pqrs pqrs = pqrsRepository
             .findByAccessToken(accessToken)
             .orElseThrow(() -> new BadRequestAlertException("Pqrs not found for the given access token", "Pqrs", "accessTokenNotFound"));
-
+        rejectAttachmentIdentifiers(publicResponseDTO.get_transientAttachments());
         Respuesta response = new Respuesta();
         response.setContenido(publicResponseDTO.getContenido());
         response.setFechaRespuesta(Instant.now());
         response.setPqrs(pqrs);
         response.setResolver(null);
-
-        response = responseRepository.save(response);
-
-        Set<ArchivoAdjunto> savedAttachments = new HashSet<>();
-        if (files != null && !files.isEmpty()) {
-            for (MultipartFile file : files) {
-                if (!file.isEmpty()) {
-                    ArchivoAdjunto attachedFile = attachedFileService.saveFileMetadata(file);
-                    attachedFile.setResponseAttachment(response);
-
-                    savedAttachments.add(attachedFileRepository.save(attachedFile));
-                }
-            }
-        }
-
-        response.set_transientAttachments(savedAttachments);
-        return publicResponseMapper.toDto(response);
+        response = attachmentOperations.publishResponse(
+            pqrs,
+            response,
+            files,
+            requestKey,
+            List.of("PUBLIC_RESPONSE", accessToken),
+            Map.of("content", publicResponseDTO.getContenido() == null ? "" : publicResponseDTO.getContenido()),
+            AttachmentOperationType.CITIZEN_RESPONSE_CREATE,
+            null
+        );
+        return hideManagedKeys(publicResponseMapper.toDto(response));
     }
 
-    /**
-     * Finds the accessToken for a given fileNumber.
-     *
-     * @param fileNumber the file number to search for.
-     * @return an Optional containing the accessToken string if the file is found,
-     *         otherwise empty.
-     */
-    @Transactional(readOnly = true)
-    public Optional<String> findAccessTokenByFileNumber(String fileNumber) {
-        LOG.debug("Request to find accessToken for file number: {}", fileNumber);
+    private static void rejectAttachmentIdentifiers(Set<ArchivoAdjuntoDTO> attachments) {
+        if (
+            attachments != null &&
+            attachments.stream().anyMatch(file -> file == null || file.getId() != null || file.getUrlArchivo() != null)
+        ) {
+            throw new org.springframework.security.access.AccessDeniedException("Attachment IDs are not accepted for publication");
+        }
+    }
 
-        Optional<Pqrs> pqrsOptional = pqrsRepository.findByFileNumber(fileNumber);
+    public void requestCitizenAccessRecovery(String fileNumber, String suppliedEmail) {
+        if (
+            fileNumber == null ||
+            fileNumber.isBlank() ||
+            fileNumber.length() > 32 ||
+            suppliedEmail == null ||
+            suppliedEmail.isBlank() ||
+            suppliedEmail.length() > 254
+        ) return;
+        pqrsRepository
+            .findByFileNumber(fileNumber)
+            .filter(
+                pqrs ->
+                    pqrs.getRequesterEmail() != null &&
+                    !pqrs.getRequesterEmail().isBlank() &&
+                    pqrs.getRequesterEmail().trim().equalsIgnoreCase(suppliedEmail.trim())
+            )
+            .ifPresent(pqrs -> {
+                String challenge = UUID.randomUUID().toString() + UUID.randomUUID();
+                Instant now = Instant.now();
+                Query query = Query.query(
+                    new Criteria()
+                        .andOperator(
+                            Criteria.where("_id").is(pqrs.getId()),
+                            Criteria.where("requester_email").is(pqrs.getRequesterEmail()),
+                            new Criteria()
+                                .orOperator(
+                                    Criteria.where("access_recovery_requested_at").lt(now.minus(Duration.ofMinutes(1))),
+                                    Criteria.where("access_recovery_requested_at").exists(false)
+                                )
+                        )
+                );
+                Update update = new Update()
+                    .set("access_recovery_hash", sha256(challenge))
+                    .set("access_recovery_expires_at", now.plus(Duration.ofMinutes(15)))
+                    .set("access_recovery_requested_at", now);
+                if (mongo.updateFirst(query, update, Pqrs.class).getModifiedCount() == 1) {
+                    mailService.sendCitizenAccessRecovery(pqrs.getRequesterEmail(), challenge);
+                }
+            });
+    }
 
-        return pqrsOptional.map(Pqrs::getAccessToken);
+    public Optional<String> completeCitizenAccessRecovery(String challenge) {
+        Instant now = Instant.now();
+        String newAccessToken = UUID.randomUUID().toString();
+        Query query = Query.query(Criteria.where("access_recovery_hash").is(sha256(challenge)).and("access_recovery_expires_at").gt(now));
+        Update update = new Update().set("access_token", newAccessToken).unset("access_recovery_hash").unset("access_recovery_expires_at");
+        update.push("citizen_access_audit").slice(-50).each(accessAudit("EMAIL_RECOVERY", "SUCCESS", "ANONYMOUS"));
+        Pqrs recovered = mongo.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Pqrs.class);
+        return recovered == null ? Optional.empty() : Optional.of(recovered.getAccessToken());
+    }
+
+    public String assistedCitizenAccessRecovery(String caseId, boolean institutionallyVerified) {
+        if (!SecurityUtils.hasCurrentUserAnyOfAuthorities(AuthoritiesConstants.ADMIN, AuthoritiesConstants.FRONT_DESK_CS)) {
+            throw new org.springframework.security.access.AccessDeniedException("Assisted recovery is not authorized");
+        }
+        if (!institutionallyVerified) throw new org.springframework.security.access.AccessDeniedException(
+            "Institutional verification is required"
+        );
+        Pqrs pqrs = pqrsRepository.findById(caseId).orElseThrow(() -> new ResourceNotFoundException("error.pqrs.notFound"));
+        String replacement = UUID.randomUUID().toString();
+        Query query = Query.query(Criteria.where("_id").is(caseId).and("access_token").is(pqrs.getAccessToken()));
+        Update update = new Update().set("access_token", replacement).unset("access_recovery_hash").unset("access_recovery_expires_at");
+        Map<String, Object> audit = new java.util.HashMap<>(
+            accessAudit("ASSISTED_RECOVERY", "SUCCESS", SecurityUtils.getCurrentUserLogin().orElse("unknown"))
+        );
+        audit.put("institutionalVerificationCompleted", true);
+        update.push("citizen_access_audit").slice(-50).each(audit);
+        Pqrs updated = mongo.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Pqrs.class);
+        if (updated == null) throw new org.springframework.security.access.AccessDeniedException("Case changed; retry assisted recovery");
+        return replacement;
+    }
+
+    private Map<String, Object> accessAudit(String operation, String result, String actor) {
+        return Map.of("operation", operation, "result", result, "actor", actor, "occurredAt", Instant.now());
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     /**
@@ -619,7 +716,7 @@ public class PqrsService {
      */
     @Transactional
     public Optional<PqrsDTO> updatePqrsOffice(String pqrsId, String officeName) {
-        LOG.debug("Request to update office for Pqrs ID: {} to office: {}", pqrsId, officeName);
+        authorization.requireAdministrativeCaseAccess();
 
         return pqrsRepository
             .findById(pqrsId)
@@ -632,20 +729,22 @@ public class PqrsService {
                 Oficina oldOffice = pqrs.getOficinaResponder();
 
                 if (oldOffice != null && Objects.equals(oldOffice.getId(), newOffice.getId())) {
-                    LOG.debug("Pqrs {} is already assigned to office {}. No update needed.", pqrsId, officeName);
                     return pqrs;
                 }
 
                 pqrs.setOficinaResponder(newOffice);
-                Pqrs updatedPqrs = pqrsRepository.save(pqrs);
+                long expectedRevision = pqrs.getAuthorizationRevision();
+                pqrs.setAuthorizationRevision(expectedRevision + 1);
+                if (!pqrsRepository.replaceIfAuthorizationCurrent(pqrs, expectedRevision, true)) {
+                    throw new ConflictException("A response publication is in progress; retry reassignment");
+                }
+                Pqrs updatedPqrs = pqrs;
 
                 if (oldOffice == null || !Objects.equals(oldOffice.getId(), newOffice.getId())) {
                     User responsible = newOffice.getResponsable();
                     if (responsible != null) {
                         pqrsNotificationService.sendPqrsNotification(updatedPqrs, PqrsNotificationType.PQRS_ASSIGNED, responsible);
-                    } else {
-                        LOG.warn("No responsible user found for office '{}' to send notification.", officeName);
-                    }
+                    } else {}
                 }
                 return updatedPqrs;
             })

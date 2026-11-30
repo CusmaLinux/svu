@@ -113,17 +113,14 @@
                 <transition-group name="list" tag="div" class="mt-3">
                   <!-- Existing Files (from edit mode) -->
                   <b-list-group-item
-                    v-for="(file, index) in existingFilesInfo"
+                    v-for="file in existingFilesInfo"
                     :key="file.id"
                     class="d-flex justify-content-between align-items-center"
                   >
                     <div>
                       <font-awesome-icon icon="paperclip" class="text-muted mr-2" />
-                      <b-link @click="downloadAttachedFile(file.urlArchivo, file.nombre)">{{ file.nombre }}</b-link>
+                      <b-link @click="downloadAttachedFile(file.id, file.nombre)">{{ file.nombre }}</b-link>
                     </div>
-                    <b-button variant="link" class="p-0 text-danger" @click="removeExistingFile(index)" v-b-tooltip.hover title="Eliminar">
-                      <font-awesome-icon icon="times-circle" />
-                    </b-button>
                   </b-list-group-item>
                   <!-- New Files (to be uploaded) -->
                   <b-list-group-item

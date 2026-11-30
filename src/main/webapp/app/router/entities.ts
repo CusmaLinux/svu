@@ -1,3 +1,4 @@
+import { statisticsAuthorities } from '@/shared/security/statistics-access';
 import { Authority } from '@/shared/security/authority';
 /* tslint:disable */
 // prettier-ignore
@@ -14,10 +15,6 @@ const PqrsDetails = () => import('@/entities/pqrs/pqrs-details.vue');
 const Respuesta = () => import('@/entities/respuesta/respuesta.vue');
 const RespuestaUpdate = () => import('@/entities/respuesta/respuesta-update.vue');
 const RespuestaDetails = () => import('@/entities/respuesta/respuesta-details.vue');
-
-const ArchivoAdjunto = () => import('@/entities/archivo-adjunto/archivo-adjunto.vue');
-const ArchivoAdjuntoUpdate = () => import('@/entities/archivo-adjunto/archivo-adjunto-update.vue');
-const ArchivoAdjuntoDetails = () => import('@/entities/archivo-adjunto/archivo-adjunto-details.vue');
 
 const Notification = () => import('@/entities/notification/notification.vue');
 const NotificationDetails = () => import('@/entities/notification/notification-details.vue');
@@ -105,40 +102,16 @@ export default {
       meta: { authorities: [Authority.ADMIN, Authority.FUNCTIONARY, Authority.FRONT_DESK_CS] },
     },
     {
-      path: 'archivo-adjunto',
-      name: 'ArchivoAdjunto',
-      component: ArchivoAdjunto,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/new',
-      name: 'ArchivoAdjuntoCreate',
-      component: ArchivoAdjuntoUpdate,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/:archivoAdjuntoId/edit',
-      name: 'ArchivoAdjuntoEdit',
-      component: ArchivoAdjuntoUpdate,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
-      path: 'archivo-adjunto/:archivoAdjuntoId/view',
-      name: 'ArchivoAdjuntoView',
-      component: ArchivoAdjuntoDetails,
-      meta: { authorities: [Authority.ADMIN] },
-    },
-    {
       path: 'notificaciones',
       name: 'Notifications',
       component: Notification,
-      meta: { authorities: [Authority.USER, Authority.FUNCTIONARY, Authority.ADMIN, Authority.FRONT_DESK_CS] },
+      meta: { authorities: [Authority.USER, Authority.FUNCTIONARY, Authority.ADMIN, Authority.FRONT_DESK_CS, Authority.PQRSD_REPORTS] },
     },
     {
       path: 'notificacion/:notificacionId/view',
       name: 'NotificacionView',
       component: NotificationDetails,
-      meta: { authorities: [Authority.USER, Authority.FUNCTIONARY, Authority.ADMIN, Authority.FRONT_DESK_CS] },
+      meta: { authorities: [Authority.USER, Authority.FUNCTIONARY, Authority.ADMIN, Authority.FRONT_DESK_CS, Authority.PQRSD_REPORTS] },
     },
     {
       path: 'informe-pqrs',
@@ -163,6 +136,12 @@ export default {
       name: 'InformePqrsView',
       component: InformePqrsDetails,
       meta: { authorities: [Authority.ADMIN] },
+    },
+    {
+      path: 'informes-gestion-pqrsd',
+      name: 'PqrsManagementReports',
+      component: () => import('@/pages/gestion-pqrsd/management-reports.vue'),
+      meta: { authorities: statisticsAuthorities },
     },
     // jhipster-needle-add-entity-to-router - JHipster will add entities to the router here
   ],

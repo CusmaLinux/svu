@@ -47,7 +47,7 @@ public class SecurityConfiguration {
                 headers
                     .contentSecurityPolicy(csp -> csp.policyDirectives(jHipsterProperties.getSecurity().getContentSecurityPolicy()))
                     .frameOptions(FrameOptionsConfig::sameOrigin)
-                    .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                    .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
                     .permissionsPolicy(permissions ->
                         permissions.policy(
                             "camera=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), sync-xhr=()"
@@ -81,9 +81,17 @@ public class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(mvc.pattern("/api/account/**")).authenticated()
                         .requestMatchers(mvc.pattern("/api/public/pqrs/**")).permitAll()
-                        .requestMatchers(mvc.pattern("/api/oficina/**"))
+                        .requestMatchers(mvc.pattern(HttpMethod.GET, "/api/oficinas/catalogo"))
+                        .hasAnyAuthority(AuthoritiesConstants.ADMIN, AuthoritiesConstants.FUNCTIONARY, AuthoritiesConstants.FRONT_DESK_CS, AuthoritiesConstants.PQRSD_REPORTS)
+                        .requestMatchers(mvc.pattern(HttpMethod.GET, "/api/oficinas/oficinas/{id}")).authenticated()
+                        .requestMatchers(mvc.pattern("/api/oficinas/**"), mvc.pattern("/api/users"))
                         .hasAnyAuthority(AuthoritiesConstants.ADMIN)
-                        .requestMatchers(mvc.pattern("/api/archivo-adjuntos/**")).permitAll()
+                        // The old attachment API has no parent-context checks and is intentionally closed.
+                        .requestMatchers(mvc.pattern("/api/archivo-adjuntos/**")).denyAll()
+                        // Report downloads must not fall through to the generic authenticated /api/** rule.
+                        // Preserve access for current administrators; dedicated reporting access is opt-in.
+                        .requestMatchers(mvc.pattern("/api/reports/**"))
+                        .hasAnyAuthority(AuthoritiesConstants.ADMIN, AuthoritiesConstants.PQRSD_REPORTS)
                         .requestMatchers(mvc.pattern("/api/informe-pqrs/**"))
                         .hasAnyAuthority(AuthoritiesConstants.ADMIN)
                         .requestMatchers(mvc.pattern("/api/sse-notifications/subscribe"))
@@ -91,9 +99,11 @@ public class SecurityConfiguration {
                                 AuthoritiesConstants.FUNCTIONARY,
                                 AuthoritiesConstants.FRONT_DESK_CS)
                         .requestMatchers(mvc.pattern("/api/pqrs/**")).authenticated()
-                        .requestMatchers(mvc.pattern(HttpMethod.DELETE, "/api/notifications"))
-                        .hasAuthority(AuthoritiesConstants.ADMIN)
-                        .requestMatchers(mvc.pattern("/api/notifications/**")).authenticated()
+                        .requestMatchers(mvc.pattern(HttpMethod.PUT, "/api/notification/{id}/mark-as-read"),
+                            mvc.pattern(HttpMethod.PUT, "/api/notification/mark-all-as-read")).authenticated()
+                        .requestMatchers(mvc.pattern(HttpMethod.GET, "/api/notification/**"),
+                            mvc.pattern(HttpMethod.DELETE, "/api/notification/{id}")).authenticated()
+                        .requestMatchers(mvc.pattern("/api/notification/**")).hasAuthority(AuthoritiesConstants.ADMIN)
                         .requestMatchers(mvc.pattern("/api/admin/**"))
                         .hasAuthority(AuthoritiesConstants.ADMIN)
                         .requestMatchers(mvc.pattern("/api/**")).authenticated()

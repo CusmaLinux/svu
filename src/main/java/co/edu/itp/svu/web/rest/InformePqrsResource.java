@@ -56,7 +56,6 @@ public class InformePqrsResource {
      */
     @PostMapping("")
     public ResponseEntity<InformePqrsDTO> createInformePqrs(@Valid @RequestBody InformePqrsDTO informePqrsDTO) throws URISyntaxException {
-        LOG.debug("REST request to save InformePqrs : {}", informePqrsDTO);
         if (informePqrsDTO.getId() != null) {
             throw new BadRequestAlertException("A new informePqrs cannot already have an ID", ENTITY_NAME, "idexists");
         }
@@ -81,7 +80,6 @@ public class InformePqrsResource {
         @PathVariable(value = "id", required = false) final String id,
         @Valid @RequestBody InformePqrsDTO informePqrsDTO
     ) throws URISyntaxException {
-        LOG.debug("REST request to update InformePqrs : {}, {}", id, informePqrsDTO);
         if (informePqrsDTO.getId() == null) {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
@@ -115,7 +113,6 @@ public class InformePqrsResource {
         @PathVariable(value = "id", required = false) final String id,
         @NotNull @RequestBody InformePqrsDTO informePqrsDTO
     ) throws URISyntaxException {
-        LOG.debug("REST request to partial update InformePqrs partially : {}, {}", id, informePqrsDTO);
         if (informePqrsDTO.getId() == null) {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }

@@ -37,6 +37,32 @@ describe('Service Tests', () => {
     });
 
     describe('Service methods', () => {
+      it('requests recovery with both the case number and associated email', async () => {
+        axiosStub.post.resetHistory();
+        axiosStub.post.resolves({ data: undefined });
+        const headers = { 'X-Recaptcha-Token': 'synthetic-recaptcha' };
+
+        await service.requestAccessRecovery('SYNTHETIC-123', 'citizen@example.invalid', headers);
+
+        expect(axiosStub.post).toHaveBeenCalledWith(
+          'api/public/pqrs/access-recovery',
+          { fileNumber: 'SYNTHETIC-123', email: 'citizen@example.invalid' },
+          { headers },
+        );
+      });
+
+      it('sends citizen access tokens in a header, never in the request path', async () => {
+        axiosStub.get.resetHistory();
+        axiosStub.get.resolves({ data: {} });
+        const token = 'synthetic-citizen-token';
+
+        await service.findPublicByAccessToken(token);
+
+        expect(axiosStub.get).toHaveBeenCalledWith('api/public/pqrs/access', {
+          headers: { 'X-Citizen-Access-Token': token },
+        });
+      });
+
       it('should find an element', async () => {
         const returnedFromService = {
           fechaCreacion: dayjs(currentDate).format(DATE_TIME_FORMAT),

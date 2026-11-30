@@ -59,14 +59,7 @@ public class MailService {
     }
 
     private void sendEmailSync(String to, String subject, String content, boolean isMultipart, boolean isHtml) {
-        LOG.debug(
-            "Send email[multipart '{}' and html '{}'] to '{}' with subject '{}' and content={}",
-            isMultipart,
-            isHtml,
-            to,
-            subject,
-            content
-        );
+        LOG.debug("Sending email[multipart '{}' and html '{}']", isMultipart, isHtml);
 
         // Prepare message using a Spring helper
         MimeMessage mimeMessage = javaMailSender.createMimeMessage();
@@ -77,9 +70,9 @@ public class MailService {
             message.setSubject(subject);
             message.setText(content, isHtml);
             javaMailSender.send(mimeMessage);
-            LOG.debug("Sent email to User '{}'", to);
+            LOG.debug("Email sent");
         } catch (MailException | MessagingException e) {
-            LOG.warn("Email could not be sent to user '{}'", to, e);
+            LOG.warn("Email delivery failed: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -136,7 +129,19 @@ public class MailService {
 
     @Async
     public void sendAccessToken(Pqrs pqrs) {
-        LOG.debug("Sending accessToken email to '{}'", pqrs.getRequesterEmail());
         this.sendEmailFromTemplateSync(pqrs, "mail/accessTokenEmail", "email.access_token.title");
+    }
+
+    @Async
+    public void sendCitizenAccessRecovery(String email, String challenge) {
+        String subject = messageSource.getMessage(
+            "email.access_recovery.title",
+            null,
+            "Recuperación de acceso PQRSD",
+            Locale.forLanguageTag("es")
+        );
+        String link = jHipsterProperties.getMail().getBaseUrl() + "/public/pqrs/recover#challenge=" + challenge;
+        String content = "Se solicitó recuperar el acceso a una PQRSD. Use este enlace una sola vez dentro de 15 minutos: " + link;
+        sendEmailSync(email, subject, content, false, false);
     }
 }

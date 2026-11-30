@@ -57,13 +57,66 @@ public class LoggingAspect {
         return LoggerFactory.getLogger(joinPoint.getSignature().getDeclaringTypeName());
     }
 
+    // Directory and inbox methods may receive or return personal data, even in the development profile.
+    @Pointcut(
+        "within(co.edu.itp.svu.service.notification..*) || within(co.edu.itp.svu..*Notificacion*) || within(co.edu.itp.svu..*Notification*) || within(co.edu.itp.svu..*Oficina*) || within(co.edu.itp.svu..*Office*) || within(co.edu.itp.svu..*User*)"
+    )
+    public void directoryOrNotificationPointcut() {}
+
+    @Pointcut(
+        "within(co.edu.itp.svu..*Respuesta*) || within(co.edu.itp.svu.repository.ResponseQueryRepository+) " +
+        "|| execution(* co.edu.itp.svu.service.PqrsService.findPublicPqrsByAccessToken(..)) " +
+        "|| execution(* co.edu.itp.svu.service.PqrsService.addPublicResponseToPqrs(..)) " +
+        "|| execution(* co.edu.itp.svu.service.PqrsService.findPqrsById(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.getPublicPqrsByAccessToken(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.submitPublicResponse(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.submitSatisfactionSurvey(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.getPqrs(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.saveSatisfactionSurvey(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.requestCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.completeCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.service.PqrsService.assistedCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.requestCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.completeCitizenAccessRecovery(..))" +
+        " || execution(* co.edu.itp.svu.web.rest.PqrsResource.assistedCitizenAccessRecovery(..))" +
+        " || within(co.edu.itp.svu.service.PqrsService+)" +
+        " || within(co.edu.itp.svu.web.rest.PqrsResource+)" +
+        " || within(co.edu.itp.svu.service.ArchivoAdjuntoService+)" +
+        " || within(co.edu.itp.svu.web.rest.ArchivoAdjuntoResource+)" +
+        " || within(co.edu.itp.svu.service.FileExtractorService+)" +
+        " || within(co.edu.itp.svu.service.MailService+)" +
+        " || within(co.edu.itp.svu.service.RecaptchaService+)" +
+        " || within(co.edu.itp.svu.service.InformePqrsService+)" +
+        " || within(co.edu.itp.svu.web.rest.InformePqrsResource+)"
+    )
+    public void responseDataPointcut() {}
+
+    @Pointcut(
+        "within(co.edu.itp.svu.service.storage.AttachmentOperationCoordinator+) " +
+        "|| execution(* co.edu.itp.svu.service.PqrsService.createPublicPqrs(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.createPublicPqrs(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.createPublicPqrsMultipart(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.downloadPublicCaseAttachment(..)) " +
+        "|| execution(* co.edu.itp.svu.web.rest.PqrsResource.downloadCaseAttachment(..)) " +
+        "|| execution(* co.edu.itp.svu.service.ArchivoAdjuntoService.openForCitizenToken(..)) " +
+        "|| execution(* co.edu.itp.svu.service.ArchivoAdjuntoService.openForCase(..))"
+    )
+    public void attachmentSensitivePointcut() {}
+
+    // Statistical filters and small counts should stay out of argument and result logs.
+    @Pointcut("within(co.edu.itp.svu..PqrsStatistics*)")
+    public void statisticsPointcut() {}
+
     /**
      * Advice that logs methods throwing exceptions.
      *
      * @param joinPoint join point for advice.
      * @param e exception.
      */
-    @AfterThrowing(pointcut = "applicationPackagePointcut() && springBeanPointcut()", throwing = "e")
+    @AfterThrowing(
+        pointcut = "applicationPackagePointcut() && springBeanPointcut() && !directoryOrNotificationPointcut() && !responseDataPointcut() && !attachmentSensitivePointcut() && !statisticsPointcut()",
+        throwing = "e"
+    )
     public void logAfterThrowing(JoinPoint joinPoint, Throwable e) {
         if (env.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_DEVELOPMENT))) {
             logger(joinPoint).error(
@@ -89,7 +142,9 @@ public class LoggingAspect {
      * @return result.
      * @throws Throwable throws {@link IllegalArgumentException}.
      */
-    @Around("applicationPackagePointcut() && springBeanPointcut()")
+    @Around(
+        "applicationPackagePointcut() && springBeanPointcut() && !directoryOrNotificationPointcut() && !responseDataPointcut() && !attachmentSensitivePointcut() && !statisticsPointcut()"
+    )
     public Object logAround(ProceedingJoinPoint joinPoint) throws Throwable {
         Logger log = logger(joinPoint);
         if (log.isDebugEnabled()) {

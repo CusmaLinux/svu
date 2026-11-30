@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Size;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Transient;
@@ -52,6 +54,18 @@ public class Pqrs implements Serializable {
     @Field("access_token")
     private String accessToken;
 
+    @Field("access_recovery_hash")
+    private String accessRecoveryHash;
+
+    @Field("access_recovery_expires_at")
+    private Instant accessRecoveryExpiresAt;
+
+    @Field("access_recovery_requested_at")
+    private Instant accessRecoveryRequestedAt;
+
+    @Field("citizen_access_audit")
+    private List<Map<String, Object>> citizenAccessAudit;
+
     @Field("days_to_reply")
     private Integer daysToReply;
 
@@ -79,6 +93,200 @@ public class Pqrs implements Serializable {
     @Field("satisfaction_survey")
     @JsonIgnoreProperties(value = { "pqrs" }, allowSetters = true)
     private SatisfactionSurvey satisfactionSurvey;
+
+    /** Additive marker for new attachment operations; absent means a legacy published record. */
+    @Field("publication")
+    private Publication publication;
+
+    @Field("authorization_revision")
+    private long authorizationRevision;
+
+    @Field("response_publication_lock")
+    private ResponsePublicationLock responsePublicationLock;
+
+    public long getAuthorizationRevision() {
+        return authorizationRevision;
+    }
+
+    public void setAuthorizationRevision(long authorizationRevision) {
+        this.authorizationRevision = authorizationRevision;
+    }
+
+    public ResponsePublicationLock getResponsePublicationLock() {
+        return responsePublicationLock;
+    }
+
+    public void setResponsePublicationLock(ResponsePublicationLock responsePublicationLock) {
+        this.responsePublicationLock = responsePublicationLock;
+    }
+
+    public static class ResponsePublicationLock implements Serializable {
+
+        @Field("operation_id")
+        private String operationId;
+
+        @Field("office_id")
+        private String officeId;
+
+        @Field("authorization_revision")
+        private long authorizationRevision;
+
+        public String getOperationId() {
+            return operationId;
+        }
+
+        public void setOperationId(String operationId) {
+            this.operationId = operationId;
+        }
+
+        public String getOfficeId() {
+            return officeId;
+        }
+
+        public void setOfficeId(String officeId) {
+            this.officeId = officeId;
+        }
+
+        public long getAuthorizationRevision() {
+            return authorizationRevision;
+        }
+
+        public void setAuthorizationRevision(long authorizationRevision) {
+            this.authorizationRevision = authorizationRevision;
+        }
+    }
+
+    public Publication getPublication() {
+        return publication;
+    }
+
+    public void setPublication(Publication publication) {
+        this.publication = publication;
+    }
+
+    public static class Publication implements Serializable {
+
+        @Field("state")
+        private String state;
+
+        @Field("operation_id")
+        private String operationId;
+
+        @Field("publication_id")
+        private String publicationId;
+
+        @Field("digest")
+        private String digest;
+
+        @Field("revision")
+        private Long revision;
+
+        @Field("fencing_token")
+        private Long fencingToken;
+
+        @Field("manifest_revision")
+        private Long manifestRevision;
+
+        @Field("selected_generation")
+        private Long selectedGeneration;
+
+        @Field("lease_until")
+        private Instant leaseUntil;
+
+        @Field("authorized_office_id")
+        private String authorizedOfficeId;
+
+        @Field("authorization_revision")
+        private Long authorizationRevision;
+
+        public String getState() {
+            return state;
+        }
+
+        public void setState(String state) {
+            this.state = state;
+        }
+
+        public String getOperationId() {
+            return operationId;
+        }
+
+        public void setOperationId(String operationId) {
+            this.operationId = operationId;
+        }
+
+        public String getPublicationId() {
+            return publicationId;
+        }
+
+        public void setPublicationId(String publicationId) {
+            this.publicationId = publicationId;
+        }
+
+        public String getDigest() {
+            return digest;
+        }
+
+        public void setDigest(String digest) {
+            this.digest = digest;
+        }
+
+        public Long getRevision() {
+            return revision;
+        }
+
+        public void setRevision(Long revision) {
+            this.revision = revision;
+        }
+
+        public Long getFencingToken() {
+            return fencingToken;
+        }
+
+        public void setFencingToken(Long fencingToken) {
+            this.fencingToken = fencingToken;
+        }
+
+        public Long getManifestRevision() {
+            return manifestRevision;
+        }
+
+        public void setManifestRevision(Long manifestRevision) {
+            this.manifestRevision = manifestRevision;
+        }
+
+        public Long getSelectedGeneration() {
+            return selectedGeneration;
+        }
+
+        public void setSelectedGeneration(Long selectedGeneration) {
+            this.selectedGeneration = selectedGeneration;
+        }
+
+        public Instant getLeaseUntil() {
+            return leaseUntil;
+        }
+
+        public void setLeaseUntil(Instant leaseUntil) {
+            this.leaseUntil = leaseUntil;
+        }
+
+        public String getAuthorizedOfficeId() {
+            return authorizedOfficeId;
+        }
+
+        public void setAuthorizedOfficeId(String authorizedOfficeId) {
+            this.authorizedOfficeId = authorizedOfficeId;
+        }
+
+        public Long getAuthorizationRevision() {
+            return authorizationRevision;
+        }
+
+        public void setAuthorizationRevision(Long authorizationRevision) {
+            this.authorizationRevision = authorizationRevision;
+        }
+    }
 
     @Transient
     private transient Set<ArchivoAdjunto> _transientAttachments;
@@ -201,6 +409,38 @@ public class Pqrs implements Serializable {
 
     public void setAccessToken(String accessToken) {
         this.accessToken = accessToken;
+    }
+
+    public String getAccessRecoveryHash() {
+        return accessRecoveryHash;
+    }
+
+    public void setAccessRecoveryHash(String accessRecoveryHash) {
+        this.accessRecoveryHash = accessRecoveryHash;
+    }
+
+    public Instant getAccessRecoveryExpiresAt() {
+        return accessRecoveryExpiresAt;
+    }
+
+    public void setAccessRecoveryExpiresAt(Instant accessRecoveryExpiresAt) {
+        this.accessRecoveryExpiresAt = accessRecoveryExpiresAt;
+    }
+
+    public Instant getAccessRecoveryRequestedAt() {
+        return accessRecoveryRequestedAt;
+    }
+
+    public void setAccessRecoveryRequestedAt(Instant accessRecoveryRequestedAt) {
+        this.accessRecoveryRequestedAt = accessRecoveryRequestedAt;
+    }
+
+    public List<Map<String, Object>> getCitizenAccessAudit() {
+        return citizenAccessAudit;
+    }
+
+    public void setCitizenAccessAudit(List<Map<String, Object>> citizenAccessAudit) {
+        this.citizenAccessAudit = citizenAccessAudit;
     }
 
     public void setFechaCreacion(Instant fechaCreacion) {

@@ -9,8 +9,11 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
+@ConditionalOnProperty(prefix = "gemini", name = "enabled", havingValue = "true", matchIfMissing = false)
 @Service
 public class GeminiService {
 
@@ -19,7 +22,7 @@ public class GeminiService {
     private final Client geminiClient;
 
     @Autowired
-    public GeminiService(Client geminiClient) {
+    public GeminiService(@Nullable Client geminiClient) {
         this.geminiClient = geminiClient;
     }
 

@@ -1,4 +1,4 @@
-import { computed, defineComponent, inject, ref, onMounted, type Ref } from 'vue';
+import { computed, defineComponent, inject, ref, onMounted, type Ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AttachmentList from '@/entities/archivo-adjunto/attachment-list.vue';
 import SatisfactionSurveyModal from './satisfaction-survey-modal.vue';
@@ -42,6 +42,14 @@ export default defineComponent({
     const isLoading = ref(true);
     const isSendingReply = ref(false);
     const isUploading = ref(false);
+    const idempotencyKey = ref<string | null>(null);
+    watch(
+      [response, files],
+      () => {
+        if (!isSendingReply.value) idempotencyKey.value = null;
+      },
+      { deep: true },
+    );
     const dateFormat = useDateFormat();
     const { getToken } = useRecaptcha();
     const isSurveyModalVisible = ref(false);
@@ -89,6 +97,7 @@ export default defineComponent({
       if (props.accessToken) {
         return props.accessToken;
       }
+      if (route.hash.startsWith('#')) return route.hash.slice(1);
       if (route.params.accessToken) {
         return route.params.accessToken as string;
       }
@@ -140,7 +149,10 @@ export default defineComponent({
 
         if (accessToken) {
           const recaptchaToken = await getToken('response_pulic_pqrs');
-          const headers = { 'X-Recaptcha-Token': recaptchaToken };
+          const headers = {
+            'X-Recaptcha-Token': recaptchaToken,
+            'Idempotency-Key': (idempotencyKey.value ??= crypto.randomUUID()),
+          };
 
           const savedResponse = await pqrsService().submitPublicResponse(accessToken, formData, headers);
           alertService.showSuccess(t$('ventanillaUnicaApp.respuesta.created', { param: savedResponse.id }).toString());
@@ -161,6 +173,7 @@ export default defineComponent({
     const resetForm = () => {
       response.value = new Respuesta();
       files.value = [];
+      idempotencyKey.value = null;
 
       if (fileInput.value) {
         fileInput.value.value = '';
@@ -204,7 +217,7 @@ export default defineComponent({
       }
 
       try {
-        await pqrsService().submitSatisfactionSurvey(pqrs.value?.accessToken, survey.value);
+        await pqrsService().submitSatisfactionSurvey(effectiveAccessToken.value, survey.value);
         alertService.showSuccess('¡Gracias por sus comentarios!');
         closeSatisfactionSurveyModal();
       } catch (error: any) {
@@ -212,9 +225,12 @@ export default defineComponent({
       }
     };
 
-    onMounted(() => {
+    onMounted(async () => {
       const token = effectiveAccessToken.value;
       if (token) {
+        if (route.params.accessToken) {
+          await router.replace({ name: 'PublicPqrsTrackFromLink', hash: `#${encodeURIComponent(token)}` });
+        }
         retrievePqrs(token);
       } else {
         isLoading.value = false;
@@ -226,6 +242,7 @@ export default defineComponent({
     // --- Expose to Template ---
     return {
       pqrs,
+      effectiveAccessToken,
       newReply,
       isLoading,
       isSendingReply,

@@ -45,6 +45,9 @@ export default defineComponent({
 
     const isConfirmCloseModalVisible = ref(false);
     const isAskOfficeModalVisible = ref(false);
+    const isAssistedRecoveryModalVisible = ref(false);
+    const assistedRecoveryUrl = ref('');
+    const isAssistedRecoveryBusy = ref(false);
     const confirmCloseModalRef = ref(null);
 
     const statusClass = computed(() => {
@@ -193,11 +196,48 @@ export default defineComponent({
       return accountStore.authenticated && accountStore.userIdentity?.authorities?.includes(Authority.ADMIN);
     });
 
+    const canAssistedRecovery = computed(
+      () =>
+        accountStore.authenticated &&
+        accountStore.userIdentity?.authorities?.some(authority => [Authority.ADMIN, Authority.FRONT_DESK_CS].includes(authority)),
+    );
+
+    const requestAssistedRecovery = () => {
+      assistedRecoveryUrl.value = '';
+      isAssistedRecoveryModalVisible.value = true;
+    };
+
+    const confirmAssistedRecovery = async () => {
+      if (!canAssistedRecovery.value || !pqrs.value?.id || isAssistedRecoveryBusy.value) return;
+      isAssistedRecoveryBusy.value = true;
+      try {
+        const result = await pqrsService().assistedAccessRecovery(pqrs.value.id);
+        assistedRecoveryUrl.value = `${window.location.origin}/public/pqrs/track#${encodeURIComponent(result.accessToken)}`;
+        isAssistedRecoveryModalVisible.value = false;
+        alertService.showSuccess('Se renovó el acceso. Entregue el enlace únicamente al titular cuya identidad verificó.');
+      } catch (error: any) {
+        alertService.showHttpError(error.response);
+      } finally {
+        isAssistedRecoveryBusy.value = false;
+      }
+    };
+
+    const closeAssistedRecoveryResult = () => {
+      assistedRecoveryUrl.value = '';
+    };
+
     return {
       ...dateFormat,
       alertService,
       pqrs,
       isAdmin,
+      canAssistedRecovery,
+      isAssistedRecoveryModalVisible,
+      isAssistedRecoveryBusy,
+      assistedRecoveryUrl,
+      requestAssistedRecovery,
+      confirmAssistedRecovery,
+      closeAssistedRecoveryResult,
       PqrsStatus,
       isConfirmCloseModalVisible,
       isAskOfficeModalVisible,

@@ -42,6 +42,22 @@ To run the application locally, ensure you have the following installed:
      - `JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET`: Your JWT signing key.
      - `GOOGLE_RECAPTCHA_SECRET_KEY`: For bot protection.
      - `GEMINI_API_KEY`: For AI-powered features (OCR analysis, etc).
+     - `SVU_SECURE_ATTACHMENT_WRITERS_ENABLED`: Enables secure attachment operations and defaults to `true`. When enabled, `SVU_ATTACHMENT_OPERATION_SECRET` is required. Setting this to `false` makes protected attachment and multipart response endpoints return HTTP 503.
+     - `SVU_ATTACHMENT_OPERATION_SECRET`: Required when secure attachment writers are enabled (the default). Set a stable secret of at least 32 characters through the deployment secret manager; use the same value across application instances and do not commit it. Startup fails when secure writers are enabled without a valid value. Configure reverse proxies and access logs to omit the `X-Citizen-Access-Token` header.
+
+   2\.1. **PQRSD report configuration**
+
+   Set these environment variables before starting the Spring Boot backend to enable Word downloads and report saving.
+
+   | Variable                                  | Purpose                                                                             |
+   | ----------------------------------------- | ----------------------------------------------------------------------------------- |
+   | `SVU_PQRS_STATISTICS_RECEIPT_ACTIVE_KID`  | ID of the key used to sign new preview receipts, such as `v1`.                      |
+   | `SVU_PQRS_STATISTICS_RECEIPT_KEYS`        | Signing keys in `key-id:base64` format. Include the key that matches the active ID. |
+   | `SVU_PQRS_STATISTICS_RECEIPT_TTL_MINUTES` | Optional receipt lifetime in minutes. Accepts 1–60 and defaults to 30.              |
+
+   Generate a dedicated signing key with `openssl rand -base64 32` and configure it as `v1:<generated-key>`. Use a key distinct from the JWT secret. Store it in the deployment configuration and reuse it across backend restarts and instances.
+
+   After starting the backend, generate a new preview in **Informes de gestión PQRSD**. A signed preview enables **Descargar Word** and **Guardar informe**. Saved reports are available under **Mis informes / historial**.
 
 3. **Install Dependencies:**
 

@@ -11,7 +11,7 @@
       Se genero una URL para realizarle seguimiento a su requerimiento, haga clic en la URL a continuacion para visualizarla:
     </p>
     <p>
-      <a th:with="url=(@{|${baseUrl}/public/pqrs/track/${pqrs.accessToken}|})" th:href="${url}" th:text="${url}"
+      <a th:with="url=(@{|${baseUrl}/public/pqrs/track#${pqrs.accessToken}|})" th:href="${url}" th:text="${url}"
         >Seguimiento al requerimiento</a
       >
     </p>

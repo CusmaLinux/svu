@@ -147,7 +147,7 @@ describe('Component Tests', () => {
         expect(comp.isSaving).toEqual(false);
       });
 
-      it('Should call submitPqrsRequest (create) service on save for new entity', async () => {
+      it('Should create a new case using the multipart protocol', async () => {
         // GIVEN
         const entity = {
           titulo: 'New Title',
@@ -155,7 +155,7 @@ describe('Component Tests', () => {
           type: PqrsType.QUEJA,
         }; // No ID = Create
 
-        pqrsServiceStub.submitPqrsRequest.resolves({ id: '123' });
+        pqrsServiceStub.submitPqrsMultipart.resolves({ id: '123' });
         const wrapper = shallowMount(PqrsUpdate, { global: mountOptions });
         comp = wrapper.vm;
         comp.pqrs = entity;
@@ -166,14 +166,14 @@ describe('Component Tests', () => {
 
         // THEN
         // Fix: Use calledOnce to verify call, then check args manually
-        expect(pqrsServiceStub.submitPqrsRequest.calledOnce).toBeTruthy();
-        expect(pqrsServiceStub.submitPqrsRequest.firstCall.args[0]).toMatchObject(entity);
+        expect(pqrsServiceStub.submitPqrsMultipart.calledOnce).toBeTruthy();
+        expect(pqrsServiceStub.submitPqrsMultipart.firstCall.args[0]).toMatchObject(entity);
         expect(comp.isSaving).toEqual(false);
       });
 
-      it('Should upload files before saving if files are present', async () => {
+      it('Should send selected files only in the multipart case creation request', async () => {
         // GIVEN
-        const entity = { ...pqrsSample };
+        const entity = { titulo: 'New Title', descripcion: 'New Desc', type: PqrsType.QUEJA };
         const file = new File(['content'], 'test.txt', { type: 'text/plain' });
 
         const wrapper = shallowMount(PqrsUpdate, { global: mountOptions });
@@ -184,19 +184,16 @@ describe('Component Tests', () => {
         comp.files = [file];
 
         // Mock successful upload response
-        const uploadedFile = { id: 1, nombre: 'test.txt' };
-        archivoAdjuntoServiceStub.uploadFiles.resolves([uploadedFile]);
-        pqrsServiceStub.update.resolves(entity);
+        pqrsServiceStub.submitPqrsMultipart.resolves({ id: 'new-case' });
 
         // WHEN
         await comp.save();
         await flushPromises();
 
         // THEN
-        expect(archivoAdjuntoServiceStub.uploadFiles.called).toBeTruthy();
-        expect(pqrsServiceStub.update.called).toBeTruthy();
-        // The service should receive the entity with transient attachments
-        expect(pqrsServiceStub.update.lastCall.args[0]._transientAttachments).toEqual([{ id: 1 }]);
+        expect(archivoAdjuntoServiceStub.uploadFiles.called).toBe(false);
+        expect(pqrsServiceStub.submitPqrsMultipart.calledOnce).toBe(true);
+        expect(pqrsServiceStub.submitPqrsMultipart.firstCall.args[1]).toEqual([file]);
       });
     });
 

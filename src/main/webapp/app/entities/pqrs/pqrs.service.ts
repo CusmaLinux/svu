@@ -22,23 +22,24 @@ export default class PqrsService {
     });
   }
 
-  public retrieveAccessTokenByFileNumber(fileNumber: string, headers?: any): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
-      axios
-        .get(`${publicApiUrl}/consult/${fileNumber}`, { headers })
-        .then(res => {
-          resolve(res.data);
-        })
-        .catch(err => {
-          reject(err);
-        });
-    });
+  public requestAccessRecovery(fileNumber: string, email: string, headers?: any): Promise<void> {
+    return axios.post(`${publicApiUrl}/access-recovery`, { fileNumber, email }, { headers });
+  }
+
+  public async assistedAccessRecovery(id: string): Promise<{ accessToken: string }> {
+    const response = await axios.post(`${baseApiUrl}/${id}/access-recovery/assisted`, { institutionalVerificationCompleted: true });
+    return response.data;
+  }
+
+  public async completeAccessRecovery(challenge: string): Promise<{ accessToken: string | null }> {
+    const response = await axios.post(`${publicApiUrl}/access-recovery/complete`, { challenge });
+    return response.data;
   }
 
   public findPublicByAccessToken(accessToken: string): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
       axios
-        .get(`${publicApiUrl}/${accessToken}`)
+        .get(`${publicApiUrl}/access`, { headers: { 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })
@@ -51,7 +52,7 @@ export default class PqrsService {
   public submitPublicResponse(accessToken: string, formData: FormData, headers?: any): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
       axios
-        .post(`${publicApiUrl}/${accessToken}/responses`, formData, { headers })
+        .post(`${publicApiUrl}/responses`, formData, { headers: { ...headers, 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })
@@ -136,10 +137,10 @@ export default class PqrsService {
     });
   }
 
-  public submitPqrsRequest(entity: IPqrs, headers?: any): Promise<IPqrs> {
+  public submitPqrsRequest(formData: FormData, headers?: any): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
       axios
-        .post(`${publicApiUrl}`, entity, { headers })
+        .post(`${publicApiUrl}`, formData, { headers })
         .then(res => {
           resolve(res.data);
         })
@@ -147,6 +148,14 @@ export default class PqrsService {
           reject(err);
         });
     });
+  }
+
+  public submitPqrsMultipart(entity: IPqrs, files: File[], requestKey: string, headers?: any): Promise<IPqrs> {
+    const formData = new FormData();
+    const request = { ...entity, _transientAttachments: [] };
+    formData.append('pqrs', new Blob([JSON.stringify(request)], { type: 'application/json' }));
+    files.forEach(file => formData.append('files', file));
+    return axios.post(`${publicApiUrl}`, formData, { headers: { ...headers, 'Idempotency-Key': requestKey } }).then(res => res.data);
   }
 
   public update(entity: IPqrs): Promise<IPqrs> {
@@ -178,7 +187,7 @@ export default class PqrsService {
   public submitSatisfactionSurvey(accessToken: string, survey: any): Promise<any> {
     return new Promise<any>((resolve, reject) => {
       axios
-        .post(`${publicApiUrl}/${accessToken}/survey`, survey)
+        .post(`${publicApiUrl}/survey`, survey, { headers: { 'X-Citizen-Access-Token': accessToken } })
         .then(res => {
           resolve(res.data);
         })

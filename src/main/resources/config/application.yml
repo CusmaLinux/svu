@@ -197,7 +197,7 @@ jhipster:
     license: unlicensed
     license-url:
   security:
-    content-security-policy: "default-src 'self'; frame-src 'self' data: https://www.google.com/; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://storage.googleapis.com https://www.google.com/ https://www.gstatic.com/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://www.google.com/;"
+    content-security-policy: "default-src 'self'; frame-src 'self' data: https://www.google.com/ https://recaptcha.google.com/recaptcha/; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://storage.googleapis.com https://www.google.com/ https://www.gstatic.com/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://www.google.com/;"
 # ===================================================================
 # Application specific properties
 # Add your own application properties here, see the ApplicationProperties class
@@ -210,3 +210,13 @@ jhipster:
 application:
   file:
     upload-dir: /var/www/svu/uploads/
+
+svu:
+  attachments:
+    operation-identity-secret: ${SVU_ATTACHMENT_OPERATION_SECRET:}
+    secure-writers-enabled: ${SVU_SECURE_ATTACHMENT_WRITERS_ENABLED:true}
+  pqrs-statistics:
+    receipt:
+      active-kid: ${SVU_PQRS_STATISTICS_RECEIPT_ACTIVE_KID:}
+      keys: ${SVU_PQRS_STATISTICS_RECEIPT_KEYS:}
+      ttl-minutes: ${SVU_PQRS_STATISTICS_RECEIPT_TTL_MINUTES:30}
