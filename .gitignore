@@ -157,3 +157,8 @@ Desktop.ini
 # System environment variables
 ######################
 .env
+
+######################
+# Mise java version
+######################
+mise.toml
