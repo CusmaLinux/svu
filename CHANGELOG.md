@@ -96,3 +96,23 @@ Features:
 ### Features & Enhancements
 
 - Permit that users with functionary and frontdesk roles can change the password
+
+## 0.5.3 (11-30-2026)
+
+### Features & Enhancements
+
+- Added institutional and office-level PQRSD management reports with date filters, seven indicators, charts, accessible tables, and data coverage warnings [#156](https://github.com/CusmaLinux/svu/pull/156).
+- Added Excel and Word exports, editable narratives, and a report history that preserves the figures and narrative used for each saved report [#156](https://github.com/CusmaLinux/svu/pull/156).
+
+### Security & Fixes
+
+- Added the `ROLE_PQRSD_REPORTS` authority. Restricted access to PQRSD cases and responses by role and assigned office, tightened permissions for legacy report downloads, office management, and the directory, and limited notifications to their recipients [#156](https://github.com/CusmaLinux/svu/pull/156).
+- Secured case and response attachments with ownership checks, verified uploads, and recovery for interrupted operations. Added citizen access recovery through expiring, single-use links and an assisted recovery flow for authorized staff [#156](https://github.com/CusmaLinux/svu/pull/156).
+- Updated the content security policy to allow the reCAPTCHA iframe and made Gemini opt-in through `GEMINI_ENABLED` [#156](https://github.com/CusmaLinux/svu/pull/156).
+
+### Deployment & Development
+
+- Enabled secure attachment operations by default. With this setting, startup requires `SVU_ATTACHMENT_OPERATION_SECRET`. Word downloads and report saving require signed previews configured through `SVU_PQRS_STATISTICS_RECEIPT_ACTIVE_KID` and `SVU_PQRS_STATISTICS_RECEIPT_KEYS`. The deployment workflow now passes these settings to the application [#156](https://github.com/CusmaLinux/svu/pull/156).
+- Added MongoDB migrations for saved report indexes, attachment operation indexes, and the reporting authority [#156](https://github.com/CusmaLinux/svu/pull/156).
+- Documented local MongoDB and attachment directory setup, and updated Testcontainers and the Sonar Maven plugin [#154](https://github.com/CusmaLinux/svu/pull/154).
+- Added Vitest checks for offices, notifications, and PQRSD management reports to CI [#156](https://github.com/CusmaLinux/svu/pull/156).
