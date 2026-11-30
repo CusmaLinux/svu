@@ -38,3 +38,46 @@ jobs:
           -Dsonar.projectKey=CusmaLinux_svu \
           -Dsonar.organization=cusmalinux \
           -Dsonar.host.url=https://sonarcloud.io
+  frontend:
+    name: Node 20 / Offices, notifications and management reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.17.0'
+          cache: npm
+
+      - name: Install locked dependencies
+        id: npm_ci
+        run: npm ci
+
+      - name: Test offices
+        run: |
+          npm run vitest -- --run src/main/webapp/app/entities/oficina \
+            --reporter=default --reporter=junit --outputFile.junit=target/vitest/offices.xml
+
+      - name: Test notifications
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        run: |
+          npm run vitest -- --run src/main/webapp/app/entities/notification \
+            --reporter=default --reporter=junit --outputFile.junit=target/vitest/notifications.xml
+
+      - name: Test PQRSD management reports
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        run: |
+          npm run vitest -- --run src/main/webapp/app/pages/gestion-pqrsd src/main/webapp/app/entities/informe-pqrs \
+            --reporter=default --reporter=junit --outputFile.junit=target/vitest/management-reports.xml
+
+      - name: Publish Vitest reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pqrs-block1-vitest-results
+          path: target/vitest/*.xml
+          if-no-files-found: warn
+          retention-days: 7
