@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import co.edu.itp.svu.IntegrationTest;
-import co.edu.itp.svu.config.ApplicationProperties;
 import co.edu.itp.svu.domain.ArchivoAdjunto;
 import co.edu.itp.svu.domain.Pqrs;
 import co.edu.itp.svu.domain.enumeration.PqrsType;
@@ -29,12 +28,15 @@ import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -78,8 +80,13 @@ class PqrsResourceIT {
     @Autowired
     private ArchivoAdjuntoRepository archivoAdjuntoRepository;
 
-    @Autowired
-    private ApplicationProperties applicationProperties;
+    @TempDir
+    static Path uploadRoot;
+
+    @DynamicPropertySource
+    static void configureUploadRoot(DynamicPropertyRegistry registry) {
+        registry.add("application.file.upload-dir", () -> uploadRoot.toString());
+    }
 
     @Autowired
     private MockMvc restPqrsMockMvc;
@@ -130,9 +137,7 @@ class PqrsResourceIT {
     public void cleanup() throws Exception {
         for (Pqrs publicCase : publicMultipartCases) {
             for (ArchivoAdjunto file : archivoAdjuntoRepository.findByPqrsAttachment_Id(publicCase.getId())) {
-                if (file.getUrlArchivo() != null) Files.deleteIfExists(
-                    Path.of(applicationProperties.getFile().getUploadDir()).resolve(file.getUrlArchivo())
-                );
+                if (file.getUrlArchivo() != null) Files.deleteIfExists(uploadRoot.resolve(file.getUrlArchivo()));
                 archivoAdjuntoRepository.deleteById(file.getId());
             }
             mongo.getCollection("attachment_operation").deleteMany(new org.bson.Document("case_id", new ObjectId(publicCase.getId())));
@@ -195,8 +200,6 @@ class PqrsResourceIT {
 
         byte[] historicalBytes = "synthetic historical attachment".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         String historicalKey = "historical-" + UUID.randomUUID() + ".txt";
-        Path uploadRoot = Path.of(applicationProperties.getFile().getUploadDir());
-        Files.createDirectories(uploadRoot);
         Files.write(uploadRoot.resolve(historicalKey), historicalBytes);
         ArchivoAdjunto historical = mongo.save(
             new ArchivoAdjunto().nombre("historical-synthetic.txt").tipo("text/plain").urlArchivo(historicalKey).fechaSubida(Instant.now())

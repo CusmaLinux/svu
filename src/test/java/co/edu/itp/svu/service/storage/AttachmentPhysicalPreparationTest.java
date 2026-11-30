@@ -71,6 +71,16 @@ class AttachmentPhysicalPreparationTest {
     }
 
     @Test
+    void refusesPhysicalPreparationWhenUploadRootHasNotBeenProvisioned() throws Exception {
+        Path missingRoot = root.resolve("uploads");
+        var storage = new AttachmentStorage(missingRoot, UUID::randomUUID);
+        var file = reserved(DATA);
+
+        fails(Failure.UNAVAILABLE, () -> storage.prepare(context(file), Map.of(file.logicalId(), source(DATA))));
+        assertThat(missingRoot).doesNotExist();
+    }
+
+    @Test
     void preparesSingleFileThroughRealSecureChannels() throws Exception {
         var file = reserved(DATA);
         var result = storage().prepare(context(file), Map.of(file.logicalId(), source(DATA)));
