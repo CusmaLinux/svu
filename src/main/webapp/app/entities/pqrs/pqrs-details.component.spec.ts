@@ -108,6 +108,27 @@ describe('Component Tests', () => {
         expect(vm.isAskOfficeModalVisible).toBe(false);
       });
 
+      it('keeps the selected office and case unchanged when assignment fails', async () => {
+        pqrsServiceStub.askOffice.resolves({
+          offices: [{ officeId: 'first', officeName: 'Registro', probability: 0.8 }],
+          requiresReview: false,
+          modelVersion: 'test-model',
+        });
+        pqrsServiceStub.assignOffice.rejects(new Error('assignment failed'));
+        const { vm } = shallowMount(PqrsDetails, { global: mountOptions });
+        await flushPromises();
+
+        await vm.askOffice();
+        vm.selectedOfficeId = 'first';
+        await vm.assignSuggestedOffice();
+
+        expect(vm.officeAssignmentError).toBe(true);
+        expect(vm.isAssigningOffice).toBe(false);
+        expect(vm.isAskOfficeModalVisible).toBe(true);
+        expect(vm.selectedOfficeId).toBe('first');
+        expect(vm.pqrs?.oficinaResponder).toBeUndefined();
+      });
+
       it('clears the previous options when the model becomes unavailable', async () => {
         pqrsServiceStub.askOffice.onFirstCall().resolves({
           offices: [{ officeId: 'first', officeName: 'Registro', probability: 0.8 }],
