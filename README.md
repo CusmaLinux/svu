@@ -162,7 +162,7 @@ On the Docker VM, `127.0.0.1` inside SVU points to the SVU container. Use the Do
 
 1. On the VM, obtain the default Docker bridge gateway with `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'`. Verify that Docker's `host-gateway` mapping uses this address.
 2. In `CusmaLinux/svu-ai-deploy`, set the Actions repository variable `SVU_BIND_IP` to that IP and deploy the AI API through its release workflow. Keep port `8000` on that private address. Health checks from the VM should use this address after the change.
-3. In `CusmaLinux/svu`, set the Actions repository variable `SVU_AI_BASE_URL` to `http://host.docker.internal:8000`. The SVU release workflow passes it to the Compose application. Use a staging deployment with synthetic cases to verify container connectivity and confirm that manual assignment works with the API stopped. Record warm and cold latency before enabling suggestions for staff.
+3. In `CusmaLinux/svu`, set the Actions repository variable `SVU_AI_BASE_URL` to `http://host.docker.internal:8000`. Optionally set the Actions repository variables `SVU_AI_CONNECT_TIMEOUT_MS` and `SVU_AI_READ_TIMEOUT_MS` to positive integers in milliseconds. The SVU release workflow writes all three settings to `/opt/svu/.env`, which Compose passes to the application. Use a staging deployment with synthetic cases to verify container connectivity and confirm that manual assignment works with the API stopped. Record warm and cold latency before enabling suggestions for staff.
 
 ## Environments
 

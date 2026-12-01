@@ -83,6 +83,7 @@ public class LoggingAspect {
         " || within(co.edu.itp.svu.web.rest.PqrsResource+)" +
         " || within(co.edu.itp.svu.service.ArchivoAdjuntoService+)" +
         " || within(co.edu.itp.svu.web.rest.ArchivoAdjuntoResource+)" +
+        " || within(co.edu.itp.svu.service.FileExtractorService+)" +
         " || within(co.edu.itp.svu.service.MailService+)" +
         " || within(co.edu.itp.svu.service.RecaptchaService+)" +
         " || within(co.edu.itp.svu.service.InformePqrsService+)" +
