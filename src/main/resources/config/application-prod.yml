@@ -129,5 +129,3 @@ jhipster:
 # ===================================================================
 
 # application:
-gemini:
-  api-key: ${GEMINI_API_KEY}

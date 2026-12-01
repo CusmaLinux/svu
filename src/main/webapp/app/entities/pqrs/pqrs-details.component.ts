@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
 import { PqrsStatus } from '@/constants';
-import PqrsService from './pqrs.service';
+import PqrsService, { type OfficeSuggestions } from './pqrs.service';
 import useDataUtils from '@/shared/data/data-utils.service';
 import { useDateFormat } from '@/shared/composables';
 import { type IPqrs } from '@/shared/model/pqrs.model';
@@ -41,7 +41,12 @@ export default defineComponent({
 
     const previousState = () => router.go(-1);
     const pqrs: Ref<IPqrs | null> = ref(null);
-    const suggestOffice: Ref<string | null> = ref(null);
+    const officeSuggestions = ref<OfficeSuggestions | null>(null);
+    const selectedOfficeId = ref('');
+    const isAssigningOffice = ref(false);
+    const officeSuggestionError = ref(false);
+    const officeAssignmentError = ref(false);
+    const selectedOffice = computed(() => officeSuggestions.value?.offices.find(office => office.officeId === selectedOfficeId.value));
 
     const isConfirmCloseModalVisible = ref(false);
     const isAskOfficeModalVisible = ref(false);
@@ -82,31 +87,43 @@ export default defineComponent({
     };
 
     const askOffice = async () => {
-      if (pqrs.value && pqrs.value.id) {
-        isConsultOffice.value = true;
-        isAskOfficeModalVisible.value = true;
-        try {
-          const result = await pqrsService().askOffice(pqrs.value.id);
-          suggestOffice.value = result.data;
-        } catch (error: any) {
-          alertService.showHttpError(error.response);
-        } finally {
-          isConsultOffice.value = false;
-        }
+      const id = pqrs.value?.id;
+      if (!id || id !== pqrsIdFromRoute.value || isConsultOffice.value || isAssigningOffice.value) return;
+
+      officeSuggestions.value = null;
+      selectedOfficeId.value = '';
+      officeSuggestionError.value = false;
+      officeAssignmentError.value = false;
+      isConsultOffice.value = true;
+      isAskOfficeModalVisible.value = true;
+      try {
+        const result = await pqrsService().askOffice(id);
+        if (id === pqrsIdFromRoute.value) officeSuggestions.value = result;
+      } catch {
+        if (id === pqrsIdFromRoute.value) officeSuggestionError.value = true;
+      } finally {
+        isConsultOffice.value = false;
       }
     };
 
     const assignSuggestedOffice = async () => {
-      if (pqrs.value && pqrs.value.id && suggestOffice.value) {
-        try {
-          const result = await pqrsService().assignOffice(pqrs.value.id, suggestOffice.value);
-          if (pqrs.value.oficinaResponder) {
-            pqrs.value.oficinaResponder.nombre = result.data.oficinaResponder.nombre;
-          }
+      const id = pqrs.value?.id;
+      const office = selectedOffice.value;
+      if (!id || id !== pqrsIdFromRoute.value || !office || isAssigningOffice.value) return;
+
+      isAssigningOffice.value = true;
+      officeAssignmentError.value = false;
+      try {
+        const { data } = await pqrsService().assignOffice(id, office.officeId);
+        if (id === pqrsIdFromRoute.value && pqrs.value?.id === id) {
+          pqrs.value.oficinaResponder = data.oficinaResponder;
+          isAskOfficeModalVisible.value = false;
           alertService.showSuccess('La PQRS fue asignada a la oficina correctamente');
-        } catch (error: any) {
-          alertService.showHttpError(error.response);
         }
+      } catch {
+        if (id === pqrsIdFromRoute.value) officeAssignmentError.value = true;
+      } finally {
+        isAssigningOffice.value = false;
       }
     };
 
@@ -186,6 +203,7 @@ export default defineComponent({
       pqrsIdFromRoute,
       async (newId, oldId) => {
         if (newId && newId !== oldId) {
+          isAskOfficeModalVisible.value = false;
           await retrievePqrs(newId);
         }
       },
@@ -245,7 +263,12 @@ export default defineComponent({
       openConfirmCloseModal,
       handleConfirmClose,
       assignSuggestedOffice,
-      suggestOffice,
+      officeSuggestions,
+      selectedOfficeId,
+      selectedOffice,
+      isAssigningOffice,
+      officeSuggestionError,
+      officeAssignmentError,
       pqrsId: pqrsIdFromRoute,
       loading,
       isConsultOffice,

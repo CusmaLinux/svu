@@ -41,7 +41,7 @@ To run the application locally, ensure you have the following installed:
      - `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD`: For email notifications.
      - `JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET`: Your JWT signing key.
      - `GOOGLE_RECAPTCHA_SECRET_KEY`: For bot protection.
-     - `GEMINI_API_KEY`: For AI-powered features (OCR analysis, etc).
+     - `SVU_AI_BASE_URL`: Optional private endpoint for [office suggestions](#svu-ai-office-suggestions).
      - `SVU_SECURE_ATTACHMENT_WRITERS_ENABLED`: Enables secure attachment operations and defaults to `true`. When enabled, `SVU_ATTACHMENT_OPERATION_SECRET` is required. Setting this to `false` makes protected attachment and multipart response endpoints return HTTP 503.
      - `SVU_ATTACHMENT_OPERATION_SECRET`: Required when secure attachment writers are enabled (the default). Set a stable secret of at least 32 characters through the deployment secret manager; use the same value across application instances and do not commit it. Startup fails when secure writers are enabled without a valid value. Configure reverse proxies and access logs to omit the `X-Citizen-Access-Token` header.
 
@@ -151,6 +151,18 @@ You can run the entire stack (Application + Database) using Docker Compose.
    ```
 
 ---
+
+## SVU AI office suggestions
+
+In a PQRSD case, Ventanilla and administrators can open **Pedir oficina**, select one of up to three ranked suggestions, and confirm the assignment. When the model is unavailable or no label matches an office in the SVU directory, **Elegir una oficina manualmente** opens the existing edit form. SVU sends only the case title and description to the private prediction API. The model version and review flag are available in the suggestion response.
+
+For development, set `SVU_AI_BASE_URL=http://127.0.0.1:8000` in the Spring process environment when the API is published on the same host. Leave it empty to disable suggestions. The default connection and read timeouts are 1 and 5 seconds, respectively.
+
+On the Docker VM, `127.0.0.1` inside SVU points to the SVU container. Use the Docker host gateway to reach the API through a private listener:
+
+1. On the VM, obtain the default Docker bridge gateway with `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'`. Verify that Docker's `host-gateway` mapping uses this address.
+2. In `CusmaLinux/svu-ai-deploy`, set the Actions repository variable `SVU_BIND_IP` to that IP and deploy the AI API through its release workflow. Keep port `8000` on that private address. Health checks from the VM should use this address after the change.
+3. In `CusmaLinux/svu`, set the Actions repository variable `SVU_AI_BASE_URL` to `http://host.docker.internal:8000`. The SVU release workflow passes it to the Compose application. Use a staging deployment with synthetic cases to verify container connectivity and confirm that manual assignment works with the API stopped. Record warm and cold latency before enabling suggestions for staff.
 
 ## Environments
 

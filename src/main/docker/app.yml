@@ -5,6 +5,8 @@ services:
     image: keliumju/ventanillaunica
     volumes:
       - /var/www/svu/uploads:/var/www/svu/uploads
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
       - .env
     environment:

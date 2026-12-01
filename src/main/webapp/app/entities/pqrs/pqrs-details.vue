@@ -96,25 +96,41 @@
     </b-card>
     <b-modal
       id="askOfficeModal"
-      ref="askOfficeModal"
       v-model="isAskOfficeModalVisible"
-      title="Oficina Sugeriada por Gemini"
-      @ok="assignSuggestedOffice"
-      :ok-title="t('entity.action.confirm')"
-      ok-variant="danger"
+      title="Sugerencias de oficina"
+      @ok.prevent="assignSuggestedOffice"
+      :ok-title="isAssigningOffice ? 'Asignando…' : 'Asignar oficina'"
+      :ok-disabled="isConsultOffice || isAssigningOffice || !selectedOffice"
+      :cancel-disabled="isAssigningOffice"
+      :no-close-on-backdrop="isAssigningOffice"
+      :no-close-on-esc="isAssigningOffice"
+      :hide-header-close="isAssigningOffice"
       :cancel-title="t('entity.action.cancel')"
-      cancel-variant="secondary"
       centered
     >
-      <p>
-        <span v-if="isConsultOffice">
-          <b-spinner small></b-spinner>
-        </span>
-        <span>
-          La oficina sugerida es: <strong>{{ isConsultOffice ? '' : suggestOffice }}</strong>
-        </span>
-      </p>
-      <p>Desea asignar esta PQRS a la oficina sugerida?</p>
+      <p v-if="isConsultOffice" role="status"><b-spinner small /> Consultando sugerencias…</p>
+      <p v-else-if="officeSuggestionError" role="alert">El servicio de sugerencias no está disponible.</p>
+      <p v-else-if="!officeSuggestions?.offices.length">No hay sugerencias disponibles para esta PQRS.</p>
+      <fieldset v-else :disabled="isAssigningOffice">
+        <legend class="h6">Seleccione la oficina responsable</legend>
+        <p v-if="officeSuggestions.requiresReview">Revise las opciones antes de asignar la PQRS.</p>
+        <div v-for="office in officeSuggestions.offices" :key="office.officeId" class="form-check mb-2">
+          <label class="form-check-label">
+            <input v-model="selectedOfficeId" type="radio" class="form-check-input" name="suggested-office" :value="office.officeId" />
+            {{ office.officeName }} ({{
+              Intl.NumberFormat('es-CO', { style: 'percent', maximumFractionDigits: 1 }).format(office.probability)
+            }})
+          </label>
+        </div>
+      </fieldset>
+      <p v-if="officeAssignmentError" class="text-danger" role="alert">No se pudo asignar la oficina. Intente de nuevo.</p>
+      <router-link
+        v-if="!isConsultOffice && !isAssigningOffice"
+        :to="{ name: 'PqrsEdit', params: { pqrsId } }"
+        @click="isAskOfficeModalVisible = false"
+      >
+        Elegir una oficina manualmente
+      </router-link>
     </b-modal>
     <b-modal
       v-model="isAssistedRecoveryModalVisible"

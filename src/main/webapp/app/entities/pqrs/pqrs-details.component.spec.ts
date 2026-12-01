@@ -1,8 +1,9 @@
 /* tslint:disable max-line-length */
 import { vitest } from 'vitest';
-import { type MountingOptions, shallowMount } from '@vue/test-utils';
+import { type MountingOptions, flushPromises, shallowMount } from '@vue/test-utils';
 import sinon, { type SinonStubbedInstance } from 'sinon';
 import { type RouteLocation } from 'vue-router';
+import { AxiosHeaders } from 'axios';
 
 import PqrsDetails from './pqrs-details.vue';
 import PqrsService from './pqrs.service';
@@ -69,6 +70,63 @@ describe('Component Tests', () => {
 
         // THEN
         expect(comp.pqrs).toMatchObject(pqrsSample);
+      });
+    });
+
+    describe('Office suggestions', () => {
+      beforeEach(() => {
+        route = { params: { pqrsId: pqrsSample.id } };
+        pqrsServiceStub.find.resolves({ ...pqrsSample });
+      });
+
+      it('assigns only the option explicitly selected by the operator', async () => {
+        const offices = [
+          { officeId: 'first', officeName: 'Registro', probability: 0.5 },
+          { officeId: 'second', officeName: 'Admisiones', probability: 0.3 },
+          { officeId: 'third', officeName: 'Archivo', probability: 0.1 },
+        ];
+        pqrsServiceStub.askOffice.resolves({ offices, requiresReview: true, modelVersion: 'test-model' });
+        pqrsServiceStub.assignOffice.resolves({
+          data: { ...pqrsSample, oficinaResponder: { id: 'second', nombre: 'Admisiones' } },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+        });
+        const { vm } = shallowMount(PqrsDetails, { global: mountOptions });
+        await flushPromises();
+
+        await vm.askOffice();
+        expect(vm.officeSuggestions?.offices).toEqual(offices);
+        await vm.assignSuggestedOffice();
+        expect(pqrsServiceStub.assignOffice.called).toBe(false);
+
+        vm.selectedOfficeId = 'second';
+        await vm.assignSuggestedOffice();
+        expect(pqrsServiceStub.assignOffice.calledOnceWithExactly(pqrsSample.id, 'second')).toBe(true);
+        expect(vm.pqrs?.oficinaResponder?.id).toBe('second');
+        expect(vm.isAskOfficeModalVisible).toBe(false);
+      });
+
+      it('clears the previous options when the model becomes unavailable', async () => {
+        pqrsServiceStub.askOffice.onFirstCall().resolves({
+          offices: [{ officeId: 'first', officeName: 'Registro', probability: 0.8 }],
+          requiresReview: false,
+          modelVersion: 'test-model',
+        });
+        pqrsServiceStub.askOffice.onSecondCall().rejects(new Error('unavailable'));
+        const { vm } = shallowMount(PqrsDetails, { global: mountOptions });
+        await flushPromises();
+
+        await vm.askOffice();
+        vm.selectedOfficeId = 'first';
+        await vm.askOffice();
+
+        expect(vm.officeSuggestionError).toBe(true);
+        expect(vm.selectedOfficeId).toBe('');
+        expect(vm.officeSuggestions).toBeNull();
+        await vm.assignSuggestedOffice();
+        expect(pqrsServiceStub.assignOffice.called).toBe(false);
       });
     });
 

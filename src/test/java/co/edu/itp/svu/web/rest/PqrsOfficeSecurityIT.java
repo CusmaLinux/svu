@@ -82,6 +82,18 @@ class PqrsOfficeSecurityIT {
         mockMvc.perform(put("/api/pqrs/nonexistent-case/office").param("officeName", "Other office")).andExpect(status().isForbidden());
     }
 
+    @Test
+    @WithMockUser(authorities = AuthoritiesConstants.FUNCTIONARY)
+    void functionaryCannotRequestOfficeSuggestions() throws Exception {
+        mockMvc.perform(get("/api/pqrs/nonexistent-case/suggest-office")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(authorities = AuthoritiesConstants.FRONT_DESK_CS)
+    void frontDeskReceivesNotFoundForMissingCase() throws Exception {
+        mockMvc.perform(get("/api/pqrs/nonexistent-case/suggest-office")).andExpect(status().isNotFound());
+    }
+
     /**
      * Un funcionario no puede eliminar
      * una PQRSD.

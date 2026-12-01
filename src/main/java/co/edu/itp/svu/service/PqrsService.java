@@ -19,6 +19,7 @@ import co.edu.itp.svu.security.PqrsAuthorizationService;
 import co.edu.itp.svu.security.SecurityUtils;
 import co.edu.itp.svu.service.dto.ArchivoAdjuntoDTO;
 import co.edu.itp.svu.service.dto.CreateSatisfactionSurveyDTO;
+import co.edu.itp.svu.service.dto.OfficeSuggestionsDTO;
 import co.edu.itp.svu.service.dto.OficinaDTO;
 import co.edu.itp.svu.service.dto.PqrsDTO;
 import co.edu.itp.svu.service.dto.api.PublicPqrsDTO;
@@ -61,9 +62,9 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
-import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -106,9 +107,7 @@ public class PqrsService {
 
     private final DeadlineCalculationService deadlineCalculationService;
 
-    private final GeminiService geminiService;
-
-    private final FileExtractorService fileExtractorService;
+    private final SvuAiOfficeSuggestionService officeSuggestionService;
 
     private final SatisfactionSurveyRepository satisfactionSurveyRepository;
 
@@ -133,8 +132,7 @@ public class PqrsService {
         MailService mailService,
         PqrsAuthorizationService authorization,
         DeadlineCalculationService deadlineCalculationService,
-        @Nullable GeminiService geminiService,
-        FileExtractorService fileExtractorService,
+        SvuAiOfficeSuggestionService officeSuggestionService,
         SatisfactionSurveyRepository satisfactionSurveyRepository,
         SatisfactionSurveyMapper satisfactionSurveyMapper,
         MongoTemplate mongo
@@ -155,8 +153,7 @@ public class PqrsService {
         this.mailService = mailService;
         this.authorization = authorization;
         this.deadlineCalculationService = deadlineCalculationService;
-        this.geminiService = geminiService;
-        this.fileExtractorService = fileExtractorService;
+        this.officeSuggestionService = officeSuggestionService;
         this.satisfactionSurveyRepository = satisfactionSurveyRepository;
         this.satisfactionSurveyMapper = satisfactionSurveyMapper;
         this.mongo = mongo;
@@ -189,22 +186,11 @@ public class PqrsService {
         );
     }
 
-    public String suggestOffice(String pqrsId) {
-        Pqrs pqrs = pqrsRepository.findById(pqrsId).orElseThrow(() -> new BadRequestAlertException("Pqrs not found", "Pqrs", "idnotfound"));
+    public OfficeSuggestionsDTO suggestOffice(String pqrsId) {
+        authorization.requireAdministrativeCaseAccess();
+        Pqrs pqrs = pqrsRepository.findById(pqrsId).orElseThrow(() -> new ResourceNotFoundException("error.pqrs.notFound"));
 
-        authorization.checkCaseReadAccess(pqrs);
-
-        if (geminiService == null) {
-            return null;
-        }
-
-        List<Oficina> offices = oficinaRepository.findAll();
-
-        Set<ArchivoAdjunto> attachments = visibleAttachments(attachedFileRepository.findByPqrsAttachment_Id(pqrsId));
-
-        String fileText = fileExtractorService.extractTextFromAttachments(attachments);
-
-        return geminiService.suggestOffice(pqrs, offices, fileText);
+        return officeSuggestionService.suggest(pqrs.getTitulo(), pqrs.getDescripcion());
     }
 
     /**
@@ -710,18 +696,25 @@ public class PqrsService {
     /**
      * Updates the office of an existing pqrs.
      *
-     * @param pqrsId     the id of the pqrs to update.
-     * @param officeName the name of the new office.
+     * @param pqrsId the id of the pqrs to update.
+     * @param officeId the id of the new office.
+     * @param officeName the name of the new office for callers using the original contract.
      * @return the updated pqrs as a DTO.
      */
     @Transactional
-    public Optional<PqrsDTO> updatePqrsOffice(String pqrsId, String officeName) {
+    public Optional<PqrsDTO> updatePqrsOffice(String pqrsId, String officeId, String officeName) {
         authorization.requireAdministrativeCaseAccess();
+        boolean assignById = StringUtils.hasText(officeId);
+        if (assignById == StringUtils.hasText(officeName)) {
+            throw new BadRequestAlertException("Provide exactly one office identifier", "Oficina", "invalidoffice");
+        }
 
         return pqrsRepository
             .findById(pqrsId)
             .map(pqrs -> {
-                Oficina newOffice = oficinaRepository.findByNombre(officeName);
+                Oficina newOffice = assignById
+                    ? oficinaRepository.findById(officeId).orElseThrow(() -> new ResourceNotFoundException("error.oficina.notFound"))
+                    : oficinaRepository.findByNombre(officeName);
                 if (newOffice == null) {
                     throw new BadRequestAlertException("Office not found with name: " + officeName, "Oficina", "namenotfound");
                 }
