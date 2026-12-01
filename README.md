@@ -159,7 +159,32 @@ In a PQRSD case, Ventanilla and administrators can open **Pedir oficina**, selec
 
 For development, set `SVU_AI_BASE_URL=http://127.0.0.1:8000` in the Spring process environment when the API is published on the same host. Leave it empty to disable suggestions. The default connection and read timeouts are 1 and 5 seconds, respectively.
 
-On the Docker VM, create the `svu-ai-internal` Docker network once before deploying either application. The SVU AI release joins it with the DNS name `svu-ai`. In the `CusmaLinux/svu` Actions repository variables, set `SVU_AI_BASE_URL` to the HTTP URL for host `svu-ai` on port `8000`. The Java container also stays on the default Compose network to reach MongoDB.
+### VM infrastructure and release order
+
+Both release workflows run on the same Docker VM. SVU owns the shared network's creation. Docker Compose uses it as an external network, so redeploying the SVU stack preserves it. MongoDB stays on the default Compose network.
+
+```mermaid
+flowchart TD
+    svuRelease["1. SVU release"] -->|"Creates if missing"| shared
+    svuRelease -->|"Deploys with Compose"| app
+    aiRelease["2. svu-ai-deploy release"] -->|"Deploys after SVU on a new VM"| ai
+    subgraph vm["Docker VM"]
+        shared["Shared network svu-ai-internal"]
+        app["SVU backend"]
+        ai["SVU AI API at svu-ai:8000"]
+        mongo["MongoDB"]
+        app -->|"Prediction requests"| shared
+        shared --> ai
+        app -->|"Default Compose network"| mongo
+    end
+```
+
+On a new VM, deploy in this order:
+
+1. In the `CusmaLinux/svu` Actions repository variables, set `SVU_AI_BASE_URL=http://svu-ai:8000`. Publish the SVU release and wait for its workflow to finish. It creates `svu-ai-internal` if needed before starting Compose.
+2. Publish the release in `svu-ai-deploy`. Its workflow connects the inference container to the existing network with the alias `svu-ai` and verifies inference through that alias.
+
+Later releases reuse the shared network. Manual office assignment is available while the inference API is starting or unavailable.
 
 Optionally set `SVU_AI_CONNECT_TIMEOUT_MS` and `SVU_AI_READ_TIMEOUT_MS` to positive integers in milliseconds. The SVU release workflow writes all three settings to `/opt/svu/.env`, which Compose passes to the application. After deploying, check the service from the Java container using its configured URL:
 
