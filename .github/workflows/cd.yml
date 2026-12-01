@@ -64,6 +64,12 @@ jobs:
             "SVU_PQRS_STATISTICS_RECEIPT_TTL_MINUTES=$SVU_PQRS_STATISTICS_RECEIPT_TTL_MINUTES" \
             > /opt/svu/.env
 
+      - name: Ensure the shared SVU AI network exists
+        run: |
+          if ! docker network inspect svu-ai-internal >/dev/null 2>&1; then
+            docker network create svu-ai-internal
+          fi
+
       - name: Deploy app via Docker Compose
         working-directory: /opt/svu
         run: |
