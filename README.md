@@ -145,8 +145,9 @@ You can run the entire stack (Application + Database) using Docker Compose.
    ./mvnw -Pprod verify jib:dockerBuild
    ```
 
-2. **Launch the stack:**
+2. **Create the shared network once and launch the stack:**
    ```bash
+   docker network inspect svu-ai-internal >/dev/null 2>&1 || docker network create svu-ai-internal
    docker compose -f src/main/docker/app.yml up -d
    ```
 
@@ -158,11 +159,14 @@ In a PQRSD case, Ventanilla and administrators can open **Pedir oficina**, selec
 
 For development, set `SVU_AI_BASE_URL=http://127.0.0.1:8000` in the Spring process environment when the API is published on the same host. Leave it empty to disable suggestions. The default connection and read timeouts are 1 and 5 seconds, respectively.
 
-On the Docker VM, `127.0.0.1` inside SVU points to the SVU container. Use the Docker host gateway to reach the API through a private listener:
+On the Docker VM, create the `svu-ai-internal` Docker network once before deploying either application. The SVU AI release joins it with the DNS name `svu-ai`. In the `CusmaLinux/svu` Actions repository variables, set `SVU_AI_BASE_URL` to the HTTP URL for host `svu-ai` on port `8000`. The Java container also stays on the default Compose network to reach MongoDB.
 
-1. On the VM, obtain the default Docker bridge gateway with `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'`. Verify that Docker's `host-gateway` mapping uses this address.
-2. In `CusmaLinux/svu-ai-deploy`, set the Actions repository variable `SVU_BIND_IP` to that IP and deploy the AI API through its release workflow. Keep port `8000` on that private address. Health checks from the VM should use this address after the change.
-3. In `CusmaLinux/svu`, set the Actions repository variable `SVU_AI_BASE_URL` to `http://host.docker.internal:8000`. Optionally set the Actions repository variables `SVU_AI_CONNECT_TIMEOUT_MS` and `SVU_AI_READ_TIMEOUT_MS` to positive integers in milliseconds. The SVU release workflow writes all three settings to `/opt/svu/.env`, which Compose passes to the application. Use a staging deployment with synthetic cases to verify container connectivity and confirm that manual assignment works with the API stopped. Record warm and cold latency before enabling suggestions for staff.
+Optionally set `SVU_AI_CONNECT_TIMEOUT_MS` and `SVU_AI_READ_TIMEOUT_MS` to positive integers in milliseconds. The SVU release workflow writes all three settings to `/opt/svu/.env`, which Compose passes to the application. After deploying, check the service from the Java container using its configured URL:
+
+```bash
+cd /opt/svu
+docker compose -f app.yml exec -T app sh -c 'curl -fsS "${SVU_AI_BASE_URL%/}/health"'
+```
 
 ## Environments
 
