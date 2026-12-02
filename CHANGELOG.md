@@ -116,3 +116,18 @@ Features:
 - Added MongoDB migrations for saved report indexes, attachment operation indexes, and the reporting authority [#156](https://github.com/CusmaLinux/svu/pull/156).
 - Documented local MongoDB and attachment directory setup, and updated Testcontainers and the Sonar Maven plugin [#154](https://github.com/CusmaLinux/svu/pull/154).
 - Added Vitest checks for offices, notifications, and PQRSD management reports to CI [#156](https://github.com/CusmaLinux/svu/pull/156).
+
+## 0.6.0 (12-01-2026)
+
+### Features & Enhancements
+
+- Replaced Gemini with the private SVU AI service for PQRSD office suggestions. Front desk staff (Ventanilla) and administrators can review up to three ranked suggestions with confidence scores and confirm the assignment. Manual assignment remains available when suggestions are unavailable or no prediction matches the office directory [#158](https://github.com/CusmaLinux/svu/pull/158).
+
+### API Changes
+
+- `GET /api/pqrs/{id}/suggest-office` now returns a structured response with ranked offices, a review flag, and the model version. `PUT /api/pqrs/{id}/office` now accepts `officeId` and continues to support `officeName` [#158](https://github.com/CusmaLinux/svu/pull/158).
+
+### Deployment & Development
+
+- Replaced the Gemini deployment settings with `SVU_AI_BASE_URL` and configurable connection and read timeouts. The release workflow creates the shared `svu-ai-internal` Docker network when needed. The README documents the deployment order for a new VM [#158](https://github.com/CusmaLinux/svu/pull/158).
+- Added backend and frontend tests for office suggestions and assignment. CI now publishes Vitest coverage for this workflow to SonarCloud [#158](https://github.com/CusmaLinux/svu/pull/158).
