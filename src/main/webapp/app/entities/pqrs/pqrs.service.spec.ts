@@ -44,7 +44,8 @@ describe('Service Tests', () => {
 
         await service.requestAccessRecovery('SYNTHETIC-123', 'citizen@example.invalid', headers);
 
-        expect(axiosStub.post).toHaveBeenCalledWith(
+        sinon.assert.calledOnceWithExactly(
+          axiosStub.post,
           'api/public/pqrs/access-recovery',
           { fileNumber: 'SYNTHETIC-123', email: 'citizen@example.invalid' },
           { headers },
@@ -58,9 +59,31 @@ describe('Service Tests', () => {
 
         await service.findPublicByAccessToken(token);
 
-        expect(axiosStub.get).toHaveBeenCalledWith('api/public/pqrs/access', {
+        sinon.assert.calledOnceWithExactly(axiosStub.get, 'api/public/pqrs/access', {
           headers: { 'X-Citizen-Access-Token': token },
         });
+      });
+
+      it('returns the ranked office suggestions from the response body', async () => {
+        axiosStub.get.resetHistory();
+        const result = {
+          offices: [{ officeId: 'office-1', officeName: 'Registro', probability: 0.8 }],
+          requiresReview: false,
+          modelVersion: 'test-model',
+        };
+        axiosStub.get.resolves({ data: result });
+
+        await expect(service.askOffice('ABC')).resolves.toEqual(result);
+        sinon.assert.calledOnceWithExactly(axiosStub.get, 'api/pqrs/ABC/suggest-office');
+      });
+
+      it('assigns the selected office by ID', async () => {
+        axiosStub.put.resetHistory();
+        const response = { data: { id: 'ABC', oficinaResponder: { id: 'office-2' } } };
+        axiosStub.put.resolves(response);
+
+        await expect(service.assignOffice('ABC', 'office-2')).resolves.toEqual(response);
+        sinon.assert.calledOnceWithExactly(axiosStub.put, 'api/pqrs/ABC/office', null, { params: { officeId: 'office-2' } });
       });
 
       it('should find an element', async () => {

@@ -41,7 +41,7 @@ To run the application locally, ensure you have the following installed:
      - `SPRING_MAIL_USERNAME` / `SPRING_MAIL_PASSWORD`: For email notifications.
      - `JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET`: Your JWT signing key.
      - `GOOGLE_RECAPTCHA_SECRET_KEY`: For bot protection.
-     - `GEMINI_API_KEY`: For AI-powered features (OCR analysis, etc).
+     - `SVU_AI_BASE_URL`: Optional private endpoint for [office suggestions](#svu-ai-office-suggestions).
      - `SVU_SECURE_ATTACHMENT_WRITERS_ENABLED`: Enables secure attachment operations and defaults to `true`. When enabled, `SVU_ATTACHMENT_OPERATION_SECRET` is required. Setting this to `false` makes protected attachment and multipart response endpoints return HTTP 503.
      - `SVU_ATTACHMENT_OPERATION_SECRET`: Required when secure attachment writers are enabled (the default). Set a stable secret of at least 32 characters through the deployment secret manager; use the same value across application instances and do not commit it. Startup fails when secure writers are enabled without a valid value. Configure reverse proxies and access logs to omit the `X-Citizen-Access-Token` header.
 
@@ -145,12 +145,53 @@ You can run the entire stack (Application + Database) using Docker Compose.
    ./mvnw -Pprod verify jib:dockerBuild
    ```
 
-2. **Launch the stack:**
+2. **Create the shared network once and launch the stack:**
    ```bash
+   docker network inspect svu-ai-internal >/dev/null 2>&1 || docker network create svu-ai-internal
    docker compose -f src/main/docker/app.yml up -d
    ```
 
 ---
+
+## SVU AI office suggestions
+
+In a PQRSD case, Ventanilla and administrators can open **Pedir oficina**, select one of up to three ranked suggestions, and confirm the assignment. When the model is unavailable or no label matches an office in the SVU directory, **Elegir una oficina manualmente** opens the existing edit form. SVU sends only the case title and description to the private prediction API. The model version and review flag are available in the suggestion response.
+
+For development, set `SVU_AI_BASE_URL=http://127.0.0.1:8000` in the Spring process environment when the API is published on the same host. Leave it empty to disable suggestions. The default connection and read timeouts are 1 and 5 seconds, respectively.
+
+### VM infrastructure and release order
+
+Both release workflows run on the same Docker VM. SVU owns the shared network's creation. Docker Compose uses it as an external network, so redeploying the SVU stack preserves it. MongoDB stays on the default Compose network.
+
+```mermaid
+flowchart TD
+    svuRelease["1. SVU release"] -->|"Creates if missing"| shared
+    svuRelease -->|"Deploys with Compose"| app
+    aiRelease["2. svu-ai-deploy release"] -->|"Deploys after SVU on a new VM"| ai
+    subgraph vm["Docker VM"]
+        shared["Shared network svu-ai-internal"]
+        app["SVU backend"]
+        ai["SVU AI API at svu-ai:8000"]
+        mongo["MongoDB"]
+        app -->|"Prediction requests"| shared
+        shared --> ai
+        app -->|"Default Compose network"| mongo
+    end
+```
+
+On a new VM, deploy in this order:
+
+1. In the `CusmaLinux/svu` Actions repository variables, set `SVU_AI_BASE_URL=http://svu-ai:8000`. Publish the SVU release and wait for its workflow to finish. It creates `svu-ai-internal` if needed before starting Compose.
+2. Publish the release in `svu-ai-deploy`. Its workflow connects the inference container to the existing network with the alias `svu-ai` and verifies inference through that alias.
+
+Later releases reuse the shared network. Manual office assignment is available while the inference API is starting or unavailable.
+
+Optionally set `SVU_AI_CONNECT_TIMEOUT_MS` and `SVU_AI_READ_TIMEOUT_MS` to positive integers in milliseconds. The SVU release workflow writes all three settings to `/opt/svu/.env`, which Compose passes to the application. After deploying, check the service from the Java container using its configured URL:
+
+```bash
+cd /opt/svu
+docker compose -f app.yml exec -T app sh -c 'curl -fsS "${SVU_AI_BASE_URL%/}/health"'
+```
 
 ## Environments
 

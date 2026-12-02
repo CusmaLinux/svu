@@ -58,14 +58,12 @@ import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 @IntegrationTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "gemini.api-key=")
 @Import(PqrsStatisticsResourceIT.ObserveAggregations.class)
 class PqrsStatisticsResourceIT {
 

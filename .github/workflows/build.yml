@@ -30,6 +30,18 @@ jobs:
           path: ~/.m2
           key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
           restore-keys: ${{ runner.os }}-m2
+      - name: Set up Node 20 for coverage
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.17.0'
+          cache: npm
+      - name: Measure PQRSD office suggestion coverage
+        run: |
+          npm ci
+          npm run vitest-run -- \
+            src/main/webapp/app/entities/pqrs/pqrs-details.component.spec.ts \
+            src/main/webapp/app/entities/pqrs/pqrs.service.spec.ts \
+            --coverage.all=false --reporter=default
       - name: Build and analyze
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -37,7 +49,8 @@ jobs:
           mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
           -Dsonar.projectKey=CusmaLinux_svu \
           -Dsonar.organization=cusmalinux \
-          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.host.url=https://sonarcloud.io \
+          -Dsonar.javascript.lcov.reportPaths=target/test-results/coverage/lcov.info
   frontend:
     name: Node 20 / Offices, notifications and management reports
     runs-on: ubuntu-latest

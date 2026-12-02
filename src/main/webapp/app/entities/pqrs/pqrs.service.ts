@@ -8,6 +8,18 @@ const baseApiUrl = 'api/pqrs';
 
 const publicApiUrl = 'api/public/pqrs';
 
+export interface OfficeSuggestion {
+  officeId: string;
+  officeName: string;
+  probability: number;
+}
+
+export interface OfficeSuggestions {
+  offices: OfficeSuggestion[];
+  requiresReview: boolean;
+  modelVersion: string | null;
+}
+
 export default class PqrsService {
   public find(id: string | string[]): Promise<IPqrs> {
     return new Promise<IPqrs>((resolve, reject) => {
@@ -75,30 +87,13 @@ export default class PqrsService {
     });
   }
 
-  public askOffice(id: string): Promise<any> {
-    return new Promise<any>((resolve, reject) => {
-      axios
-        .get(`${baseApiUrl}/${id}/suggest-office`)
-        .then(res => {
-          resolve(res);
-        })
-        .catch(err => {
-          reject(err);
-        });
-    });
+  public async askOffice(id: string): Promise<OfficeSuggestions> {
+    const response = await axios.get<OfficeSuggestions>(`${baseApiUrl}/${id}/suggest-office`);
+    return response.data;
   }
 
-  public assignOffice(id: string, officeName: string): Promise<any> {
-    return new Promise<any>((resolve, reject) => {
-      axios
-        .put(`${baseApiUrl}/${id}/office`, null, { params: { officeName: officeName } })
-        .then(res => {
-          resolve(res);
-        })
-        .catch(err => {
-          reject(err);
-        });
-    });
+  public assignOffice(id: string, officeId: string) {
+    return axios.put<IPqrs>(`${baseApiUrl}/${id}/office`, null, { params: { officeId } });
   }
 
   public search(paginationQuery: any, query?: string): Promise<any> {

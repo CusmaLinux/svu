@@ -5,6 +5,9 @@ services:
     image: keliumju/ventanillaunica
     volumes:
       - /var/www/svu/uploads:/var/www/svu/uploads
+    networks:
+      - default
+      - svu-ai-internal
     env_file:
       - .env
     environment:
@@ -32,4 +35,8 @@ services:
       service: mongodb
 
 volumes:
-  mongodb_data: 
+  mongodb_data:
+
+networks:
+  svu-ai-internal:
+    external: true
